@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
 PAID_LEAVE_CODE = "LV"
 PAID_LEAVE_NAME = "Leave"
@@ -280,3 +280,275 @@ def absent_people_for(viewer: dict, people: Iterable[dict], scoped_ids=None) -> 
         site = viewer.get("site")
         chosen = [p for p in people if site and p.get("site") == site]
     return chosen
+
+
+# ---------- Staff directory visibility ----------
+# Symmetric branch groups. Missing groups mean each person sees only their own
+# home branch. These helpers do not apply to Absent today, announcements,
+# holidays, or the live map.
+
+DIRECTORY_LIMIT = 1000
+CELEBRATION_KIND_FIELDS = (
+    ("dob", "birthday"),
+    ("wedding_anniversary", "wedding_anniversary"),
+    ("date_of_joining", "work_anniversary"),
+)
+CELEBRATION_KIND_LABEL = {
+    "birthday": "birthday",
+    "wedding_anniversary": "wedding anniversary",
+    "work_anniversary": "work anniversary",
+}
+# Never copied onto a directory card, even if a user document happens to hold them.
+DIRECTORY_PRIVATE_KEYS = frozenset({
+    "password_hash", "password", "face_descriptor", "face_photo_path",
+    "uan", "esi", "pan", "bank", "salary", "account_number", "ifsc",
+    "directory_show_phone", "directory_show_email", "managed_sites",
+    "managed_departments", "manager_id",
+})
+
+
+def _stripped(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def group_branch_names(group: dict) -> list:
+    """Branch names stored on a visibility group. Missing or junk is an empty list."""
+    raw = (group or {}).get("branches") if isinstance(group, dict) else None
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for item in raw:
+        name = _stripped(item)
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def branches_visible_from(home, groups) -> set:
+    """Home branch plus every branch that shares a group with it.
+
+    Groups are cliques, not a chain: a group of A and B plus a group of B and C
+    does not let A see C. No home branch yields an empty set.
+    """
+    home_name = _stripped(home)
+    if not home_name:
+        return set()
+    visible = {home_name}
+    for group in groups or []:
+        names = set(group_branch_names(group))
+        if home_name in names:
+            visible |= names
+    return visible
+
+
+def managed_branch_names(viewer: dict) -> list:
+    raw = (viewer or {}).get("managed_sites") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for item in raw:
+        name = _stripped(item)
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def visible_branch_names(viewer: dict, groups):
+    """Home branches this viewer may see people from.
+
+    None means every branch (an admin). An empty set means the branch rules
+    show nobody — a sub-admin who does not manage a branch yet is that case,
+    and the caller falls back to scoped user ids.
+    """
+    role = (viewer or {}).get("role")
+    if role == "admin":
+        return None
+    if role == "sub_admin":
+        managed = managed_branch_names(viewer)
+        if not managed:
+            return set()
+        visible = set()
+        for site in managed:
+            visible |= branches_visible_from(site, groups)
+        return visible
+    return branches_visible_from((viewer or {}).get("site"), groups)
+
+
+def _has_home_branch(person: dict) -> bool:
+    return bool(_stripped((person or {}).get("site")))
+
+
+def can_see_person(viewer: dict, target: dict, groups, scoped_ids=None) -> bool:
+    """Whether `viewer` may know `target` exists in the directory and celebrations.
+
+    An admin sees everyone, including people with no home branch.
+    Every admin account is visible to every signed-in person, even with no site.
+    Anyone else with no home branch is hidden.
+    An employee sees their own branch, plus branches that share a group with it.
+    A sub-admin sees everyone staff of their managed branches would see
+    (those branches, plus branches grouped with them). With no managed branches,
+    they see the same people `scoped_user_ids` would return.
+    Pending invites are ordinary colleagues: this does not look at that flag.
+    """
+    if not isinstance(viewer, dict) or not isinstance(target, dict):
+        return False
+    if viewer.get("role") == "admin":
+        return True
+    if target.get("role") == "admin":
+        return True
+    if viewer.get("role") == "sub_admin" and not managed_branch_names(viewer):
+        return target.get("user_id") in set(scoped_ids or [])
+    if not _has_home_branch(target):
+        return False
+    visible = visible_branch_names(viewer, groups)
+    if visible is None:
+        return True
+    return _stripped(target.get("site")) in visible
+
+
+def directory_opted_in(person: dict, flag: str) -> bool:
+    """Missing or anything other than True stays hidden."""
+    return isinstance(person, dict) and person.get(flag) is True
+
+
+def directory_card(person: dict, celebrating: Optional[Sequence[str]] = None) -> dict:
+    """Public directory fields only. Phone and email are copied only when opted in."""
+    card = {
+        "user_id": person.get("user_id"),
+        "name": person.get("name"),
+        "avatar_path": person.get("avatar_path"),
+        "designation": person.get("designation"),
+        "department": person.get("department"),
+        "site": person.get("site") or None,
+        "employee_code": person.get("employee_code"),
+        "role": person.get("role"),
+    }
+    if celebrating:
+        card["celebrating"] = list(celebrating)
+    if directory_opted_in(person, "directory_show_phone"):
+        card["phone"] = person.get("phone")
+    if directory_opted_in(person, "directory_show_email"):
+        card["email"] = person.get("email")
+    return card
+
+
+def directory_matches(person: dict, q: str = "", site: str = "", department: str = "") -> bool:
+    """Name, designation, department, branch and employee code. Every word must match."""
+    if site and _stripped(person.get("site")) != site:
+        return False
+    if department and _stripped(person.get("department")) != department:
+        return False
+    query = (q or "").strip().lower()
+    if not query:
+        return True
+    hay = " ".join(
+        _stripped(person.get(key)).lower()
+        for key in ("name", "designation", "department", "site", "employee_code")
+    )
+    return all(part in hay for part in query.split())
+
+
+def occurrence_in_year(original: date, year: int) -> date:
+    """29 February lands on 28 February in a year that is not a leap year."""
+    try:
+        return original.replace(year=year)
+    except ValueError:
+        return date(year, 2, 28)
+
+
+def celebration_kinds_on(dates: dict, today: date) -> list:
+    """Occasion kinds whose anniversary is `today`. Work and wedding need a full year."""
+    out = []
+    for field, kind in CELEBRATION_KIND_FIELDS:
+        raw = (dates or {}).get(field) if isinstance(dates, dict) else None
+        if not raw:
+            continue
+        try:
+            original = date.fromisoformat(str(raw)[:10])
+        except ValueError:
+            continue
+        if occurrence_in_year(original, today.year) != today:
+            continue
+        if kind != "birthday" and today.year - original.year < 1:
+            continue
+        out.append(kind)
+    return out
+
+
+def celebrations_for_viewer(viewer: dict, items, people_by_id, groups, scoped_ids=None) -> list:
+    """The viewer's own occasions, plus occasions of people they can see. Admin: everyone."""
+    rows = list(items or [])
+    if (viewer or {}).get("role") == "admin":
+        return rows
+    me = (viewer or {}).get("user_id")
+    chosen = []
+    for item in rows:
+        if item.get("user_id") == me:
+            chosen.append(item)
+            continue
+        person = dict((people_by_id or {}).get(item.get("user_id")) or {})
+        person.setdefault("user_id", item.get("user_id"))
+        if not _stripped(person.get("site")):
+            person["site"] = item.get("site")
+        if can_see_person(viewer, person, groups, scoped_ids):
+            chosen.append(item)
+    return chosen
+
+
+def _celebration_names(items) -> str:
+    parts = []
+    for item in items:
+        first = (_stripped(item.get("name")).split(" ") or [""])[0]
+        if item.get("kind") == "birthday":
+            parts.append(f"{first}'s birthday")
+        else:
+            label = CELEBRATION_KIND_LABEL.get(item.get("kind"), item.get("kind") or "celebration")
+            parts.append(f"{first}'s {item.get('years')}-yr {label}")
+    if len(parts) > 1:
+        return ", ".join(parts[:-1]) + f" and {parts[-1]}"
+    return parts[0] if parts else ""
+
+
+def celebration_push_text(recipient_name: str, mine, others) -> tuple:
+    """The 8am notification sentences, already limited to what this person may see."""
+    if mine:
+        first = (_stripped(recipient_name).split(" ") or [""])[0] or (_stripped(mine[0].get("name")).split(" ") or [""])[0]
+        occasions = " & ".join(CELEBRATION_KIND_LABEL.get(item.get("kind"), "celebration") for item in mine)
+        title = f"Happy {occasions}, {first}!"
+        body = "Wishing you a wonderful day from all of us."
+        if others:
+            body += f" Also today: {_celebration_names(others)}."
+        return title, body
+    title = "Celebrations today"
+    body = f"Today: {_celebration_names(others)}. Tap to send a wish."
+    return title, body
+
+
+def morning_celebration_notices(recipients, items, people_by_id, groups, scoped_for=None) -> list:
+    """One push per recipient who can see at least one celebration, including their own.
+
+    A hidden branch never appears in a title or body. Recipients with celebrations
+    turned off are not passed in here. `scoped_for` maps a user id to the scoped
+    id set used when that sub-admin manages no branches.
+    """
+    notices = []
+    scoped_for = scoped_for or {}
+    for viewer in recipients or []:
+        if not isinstance(viewer, dict) or not viewer.get("user_id"):
+            continue
+        visible = celebrations_for_viewer(
+            viewer, items, people_by_id, groups, scoped_for.get(viewer.get("user_id")),
+        )
+        if not visible:
+            continue
+        mine = [item for item in visible if item.get("user_id") == viewer.get("user_id")]
+        others = [item for item in visible if item.get("user_id") != viewer.get("user_id")]
+        title, body = celebration_push_text(viewer.get("name"), mine, others)
+        notices.append({"user_id": viewer["user_id"], "title": title, "body": body, "mine": mine, "others": others})
+    return notices

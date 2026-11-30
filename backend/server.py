@@ -42,6 +42,9 @@ from staff_rules import (
     PAID_LEAVE_CODE, PAID_LEAVE_NAME, announcement_push_user_ids, select_announcements,
     classify_leave_days, correction_window_error, empty_span_message, leave_warning_dates,
     absent_people_for, project_month_summary,
+    DIRECTORY_LIMIT, can_see_person, celebration_kinds_on, celebrations_for_viewer,
+    directory_card, directory_matches, managed_branch_names, morning_celebration_notices,
+    occurrence_in_year, visible_branch_names,
 )
 from decimal import Decimal
 
@@ -321,6 +324,18 @@ class AnnouncementIn(BaseModel):
     notify_phones: bool = True
     audience: Literal["all", "branches"] = "all"
     branches: List[str] = []
+
+class DirectoryOptIn(BaseModel):
+    directory_show_phone: Optional[bool] = None
+    directory_show_email: Optional[bool] = None
+
+class VisibilityGroupIn(BaseModel):
+    name: str
+    branches: List[str] = []
+
+class VisibilityGroupPatch(BaseModel):
+    name: Optional[str] = None
+    branches: Optional[List[str]] = None
 
 # ---------- Helpers ----------
 def now_utc() -> datetime:
@@ -1021,6 +1036,7 @@ async def ensure_indexes():
     await db.work_schedules.create_index("user_id", unique=True)
     await db.work_schedule_overrides.create_index([("user_id", 1), ("date", 1)], unique=True)
     await db.work_timing_audit.create_index([("user_id", 1), ("created_at", -1)])
+    await db.branch_visibility_groups.create_index("group_id", unique=True)
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
@@ -2174,6 +2190,7 @@ async def update_site(unit_id: str, payload: BranchUpdate, user: dict = Depends(
         await db.users.update_many({"site": doc["name"]}, {"$set": {"site": updates["name"]}})
         await db.users.update_many({"managed_sites": doc["name"]}, {"$set": {"managed_sites.$": updates["name"]}})
         await db.holidays.update_many({"branches": doc["name"]}, {"$set": {"branches.$": updates["name"]}})
+        await _rename_branch_in_visibility_groups(doc["name"], updates["name"])
     new_doc = await db.sites.find_one({"unit_id": unit_id}, {"_id": 0})
     bits = []
     if payload.leave_sandwich_lop is not None:
@@ -2232,6 +2249,8 @@ async def delete_site(unit_id: str, user: dict = Depends(require_admin)):
     branch_hols = await db.holidays.find({"branches": doc["name"]}, {"_id": 0, "holiday_id": 1, "branches": 1}).to_list(2000)
     await db.holidays.delete_many({"holiday_id": {"$in": [h["holiday_id"] for h in branch_hols if h["branches"] == [doc["name"]]]}})
     await db.holidays.update_many({"branches": doc["name"]}, {"$pull": {"branches": doc["name"]}})
+    # An empty group is left in place. Staff simply stop seeing the removed branch.
+    await db.branch_visibility_groups.update_many({"branches": doc["name"]}, {"$pull": {"branches": doc["name"]}})
     await log_activity(user, "site_removed", doc["name"])
     return {"ok": True}
 
@@ -3512,12 +3531,20 @@ def clean_bank(payload: BankDetailsIn) -> dict:
 
 async def load_profile(user_id: str) -> dict:
     prof = await db.employee_profiles.find_one({"user_id": user_id}, {"_id": 0}) or {"user_id": user_id}
-    u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "avatar_path": 1, "name": 1, "email": 1, "site": 1, "department": 1})
+    u = await db.users.find_one(
+        {"user_id": user_id},
+        {"_id": 0, "avatar_path": 1, "name": 1, "email": 1, "phone": 1, "site": 1, "department": 1,
+         "directory_show_phone": 1, "directory_show_email": 1},
+    )
     pending = await db.bank_change_requests.find_one({"user_id": user_id, "status": "pending"}, {"_id": 0})
     last = await db.bank_change_requests.find_one(
         {"user_id": user_id, "status": {"$ne": "pending"}}, {"_id": 0}, sort=[("decided_at", -1)]
     )
-    return {**prof, **(u or {}), "pending_bank": pending, "last_bank_decision": last}
+    merged = {**prof, **(u or {}), "pending_bank": pending, "last_bank_decision": last}
+    # Missing opt-in flags stay off. Staff cannot change the phone or email values here.
+    merged["directory_show_phone"] = merged.get("directory_show_phone") is True
+    merged["directory_show_email"] = merged.get("directory_show_email") is True
+    return merged
 
 async def ensure_can_view_sensitive(actor: dict, target_id: str):
     if actor.get("role") == "admin":
@@ -3543,6 +3570,18 @@ async def update_my_profile(payload: ProfileUpdate, user: dict = Depends(get_cur
     updates = clean_profile(payload, user_local_today(user))
     await save_profile_fields(user["user_id"], updates)
     await log_activity(user, "profile_updated", user.get("name", ""), ", ".join(updates))
+    return await load_profile(user["user_id"])
+
+@api_router.patch("/profile/me/directory")
+async def update_directory_opt_in(payload: DirectoryOptIn, user: dict = Depends(get_current_user)):
+    """Show or hide phone and email on the staff directory. The values themselves stay admin-managed."""
+    data = payload.model_dump(exclude_unset=True)
+    if not data:
+        raise HTTPException(status_code=400, detail="No changes")
+    updates = {key: bool(value) for key, value in data.items()}
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
+    shown = ", ".join(f"{key.removeprefix('directory_show_')} {'on' if on else 'off'}" for key, on in updates.items())
+    await log_activity(user, "directory_opt_in", user.get("name", ""), shown)
     return await load_profile(user["user_id"])
 
 @api_router.post("/profile/me/avatar")
@@ -3654,10 +3693,7 @@ async def admin_decide_bank(request_id: str, payload: BankDecision, user: dict =
     return {"ok": True}
 
 def _this_year_occurrence(d: ddate, year: int) -> ddate:
-    try:
-        return d.replace(year=year)
-    except ValueError:
-        return ddate(year, 2, 28)
+    return occurrence_in_year(d, year)
 
 CELEBRATION_KINDS = {"dob": "birthday", "wedding_anniversary": "wedding_anniversary", "date_of_joining": "work_anniversary"}
 KIND_LABEL = {"birthday": "birthday", "wedding_anniversary": "wedding anniversary", "work_anniversary": "work anniversary"}
@@ -3703,10 +3739,213 @@ def local_today_date(user: Optional[dict] = None) -> ddate:
     t = user_local_today(user or {})
     return ddate.fromisoformat(t) if isinstance(t, str) else t
 
+async def load_visibility_groups() -> List[dict]:
+    return await db.branch_visibility_groups.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+
+async def _rename_branch_in_visibility_groups(old_name: str, new_name: str):
+    """Keep group membership when a branch is renamed. An empty group is left as-is."""
+    groups = await db.branch_visibility_groups.find(
+        {"branches": old_name}, {"_id": 0, "group_id": 1, "branches": 1},
+    ).to_list(500)
+    for group in groups:
+        renamed, seen = [], set()
+        for branch in group.get("branches") or []:
+            name = new_name if branch == old_name else branch
+            if isinstance(name, str) and name and name not in seen:
+                seen.add(name)
+                renamed.append(name)
+        await db.branch_visibility_groups.update_one({"group_id": group["group_id"]}, {"$set": {"branches": renamed}})
+
+async def scoped_ids_for_directory(viewer: dict):
+    """Sub-admins with no managed branches use the same people as the team scope. Everyone else: None."""
+    if viewer.get("role") == "sub_admin" and not managed_branch_names(viewer):
+        return await scoped_user_ids(viewer)
+    return None
+
+async def viewer_can_see_user(viewer: dict, target: Optional[dict]) -> bool:
+    if not target:
+        return False
+    groups = await load_visibility_groups()
+    scoped = await scoped_ids_for_directory(viewer)
+    return can_see_person(viewer, target, groups, scoped)
+
+async def filter_celebrations_for(viewer: dict, items: List[dict]) -> List[dict]:
+    if viewer.get("role") == "admin" or not items:
+        return items
+    groups = await load_visibility_groups()
+    scoped = await scoped_ids_for_directory(viewer)
+    ids = list({item["user_id"] for item in items})
+    people = {
+        u["user_id"]: u for u in await db.users.find(
+            {"user_id": {"$in": ids}},
+            {"_id": 0, "user_id": 1, "role": 1, "site": 1, "name": 1},
+        ).to_list(len(ids) or 1)
+    }
+    return celebrations_for_viewer(viewer, items, people, groups, scoped)
+
+DIRECTORY_USER_FIELDS = {
+    "_id": 0, "user_id": 1, "name": 1, "avatar_path": 1, "designation": 1, "department": 1,
+    "site": 1, "employee_code": 1, "role": 1, "phone": 1, "email": 1,
+    "directory_show_phone": 1, "directory_show_email": 1,
+}
+
+def _directory_sort_key(person: dict):
+    return ((person.get("site") or "").lower(), (person.get("name") or "").lower())
+
+async def _celebrating_by_user(user_ids: List[str], today: ddate) -> dict:
+    if not user_ids:
+        return {}
+    profiles = await db.employee_profiles.find(
+        {"user_id": {"$in": user_ids}},
+        {"_id": 0, "user_id": 1, "dob": 1, "wedding_anniversary": 1, "date_of_joining": 1},
+    ).to_list(len(user_ids))
+    out = {}
+    for profile in profiles:
+        kinds = celebration_kinds_on(profile, today)
+        if kinds:
+            out[profile["user_id"]] = kinds
+    return out
+
+async def visible_directory_people(viewer: dict) -> tuple:
+    """People this viewer may see, plus the branch names and groups used to decide."""
+    groups = await load_visibility_groups()
+    scoped = await scoped_ids_for_directory(viewer)
+    people = await db.users.find({}, DIRECTORY_USER_FIELDS).to_list(8000)
+    visible = [person for person in people if can_see_person(viewer, person, groups, scoped)]
+    visible.sort(key=_directory_sort_key)
+    branch_names = visible_branch_names(viewer, groups)
+    if branch_names is None:
+        sites = await db.sites.find({}, {"_id": 0, "name": 1}).to_list(2000)
+        branches = {site.get("name") for site in sites if site.get("name")}
+    else:
+        branches = set(branch_names)
+    for person in visible:
+        if person.get("site"):
+            branches.add(person["site"])
+    departments = sorted({person["department"] for person in visible if person.get("department")})
+    return visible, sorted(branches), departments
+
+@api_router.get("/directory")
+async def staff_directory(
+    q: str = "",
+    site: Optional[str] = None,
+    department: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    people, branches, departments = await visible_directory_people(user)
+    site_q = (site or "").strip()
+    dept_q = (department or "").strip()
+    matched = [person for person in people if directory_matches(person, q, site_q, dept_q)]
+    matched = matched[:DIRECTORY_LIMIT]
+    today = local_today_date(user)
+    badges = await _celebrating_by_user([person["user_id"] for person in matched if person.get("user_id")], today)
+    return {
+        "people": [directory_card(person, badges.get(person.get("user_id"))) for person in matched],
+        "branches": branches,
+        "departments": departments,
+    }
+
+@api_router.get("/directory/{user_id}")
+async def staff_directory_person(user_id: str, user: dict = Depends(get_current_user)):
+    target = await db.users.find_one({"user_id": user_id}, DIRECTORY_USER_FIELDS)
+    # Hidden branches and unknown people share one answer so the caller cannot tell them apart.
+    if not target or not await viewer_can_see_user(user, target):
+        raise HTTPException(status_code=404, detail="Not found")
+    badges = await _celebrating_by_user([user_id], local_today_date(user))
+    return directory_card(target, badges.get(user_id))
+
+async def _known_branch_names() -> set:
+    return {site["name"] for site in await db.sites.find({}, {"_id": 0, "name": 1}).to_list(2000) if site.get("name")}
+
+def _clean_group_branches(names: Optional[List[str]], known: set) -> List[str]:
+    cleaned, unknown, seen = [], [], set()
+    for raw in names or []:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        name = raw.strip()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name not in known:
+            unknown.append(name)
+        else:
+            cleaned.append(name)
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown branch: {', '.join(unknown)}")
+    return cleaned
+
+def _clean_group_name(name: Optional[str]) -> str:
+    text = (name or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Name required")
+    if len(text) > 80:
+        raise HTTPException(status_code=400, detail="Name is too long")
+    return text
+
+@api_router.get("/admin/directory/groups")
+async def list_directory_groups(user: dict = Depends(require_admin)):
+    return {"groups": await load_visibility_groups()}
+
+@api_router.post("/admin/directory/groups")
+async def create_directory_group(payload: VisibilityGroupIn, user: dict = Depends(require_admin)):
+    name = _clean_group_name(payload.name)
+    branches = _clean_group_branches(payload.branches, await _known_branch_names())
+    if len(branches) < 2:
+        raise HTTPException(status_code=400, detail="Pick at least two branches")
+    if await db.branch_visibility_groups.find_one({"name": name}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="A group with this name already exists")
+    doc = {
+        "group_id": f"dgrp_{uuid.uuid4().hex[:12]}",
+        "name": name,
+        "branches": branches,
+        "created_at": now_utc().isoformat(),
+        "created_by": user["user_id"],
+    }
+    await db.branch_visibility_groups.insert_one(dict(doc))
+    doc.pop("_id", None)
+    await log_activity(user, "directory_group_created", name, ", ".join(branches))
+    return {"ok": True, "group": doc}
+
+@api_router.patch("/admin/directory/groups/{group_id}")
+async def update_directory_group(group_id: str, payload: VisibilityGroupPatch, user: dict = Depends(require_admin)):
+    doc = await db.branch_visibility_groups.find_one({"group_id": group_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Group not found")
+    updates = {}
+    if payload.name is not None:
+        name = _clean_group_name(payload.name)
+        if name != doc.get("name") and await db.branch_visibility_groups.find_one({"name": name}, {"_id": 1}):
+            raise HTTPException(status_code=400, detail="A group with this name already exists")
+        updates["name"] = name
+    if payload.branches is not None:
+        updates["branches"] = _clean_group_branches(payload.branches, await _known_branch_names())
+    if not updates:
+        raise HTTPException(status_code=400, detail="No changes")
+    updates["updated_at"] = now_utc().isoformat()
+    await db.branch_visibility_groups.update_one({"group_id": group_id}, {"$set": updates})
+    saved = await db.branch_visibility_groups.find_one({"group_id": group_id}, {"_id": 0})
+    detail = saved.get("name") or doc.get("name") or group_id
+    bits = []
+    if "name" in updates and updates["name"] != doc.get("name"):
+        bits.append(f"renamed from {doc.get('name')}")
+    if "branches" in updates:
+        bits.append(", ".join(updates["branches"]) or "no branches")
+    await log_activity(user, "directory_group_updated", detail, " · ".join(bits) or "updated")
+    return {"ok": True, "group": saved}
+
+@api_router.delete("/admin/directory/groups/{group_id}")
+async def delete_directory_group(group_id: str, user: dict = Depends(require_admin)):
+    doc = await db.branch_visibility_groups.find_one({"group_id": group_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Group not found")
+    await db.branch_visibility_groups.delete_one({"group_id": group_id})
+    await log_activity(user, "directory_group_deleted", doc.get("name") or group_id, ", ".join(doc.get("branches") or []))
+    return {"ok": True}
+
 @api_router.get("/celebrations")
 async def celebrations(days: int = Query(7, ge=0, le=31), user: dict = Depends(get_current_user)):
     today_d = local_today_date(user)
-    items = await compute_celebrations(today_d, days)
+    items = await filter_celebrations_for(user, await compute_celebrations(today_d, days))
     mine_sent = await db.wishes.find(
         {"from_user_id": user["user_id"], "occasion_date": {"$in": list({c["date"] for c in items})}},
         {"_id": 0, "to_user_id": 1, "kind": 1, "occasion_date": 1, "wish_id": 1},
@@ -3749,6 +3988,12 @@ async def send_wish(payload: WishIn, user: dict = Depends(get_current_user)):
                      if c["user_id"] == payload.to_user_id and c["kind"] == payload.kind), None)
     if not occasion:
         raise HTTPException(status_code=400, detail="There's no celebration to wish them for right now")
+    target = await db.users.find_one(
+        {"user_id": payload.to_user_id},
+        {"_id": 0, "user_id": 1, "role": 1, "site": 1, "name": 1},
+    )
+    if not await viewer_can_see_user(user, target):
+        raise HTTPException(status_code=403, detail="You can only wish someone you can see in the directory.")
     existing = await db.wishes.find_one(
         {"from_user_id": user["user_id"], "to_user_id": payload.to_user_id, "kind": payload.kind, "occasion_date": occasion["date"]},
         {"_id": 0},
@@ -3827,36 +4072,42 @@ def _cron_authorized(request: Request) -> bool:
         return False
     return hmac.compare_digest(header[7:].encode(), expected.encode())
 
-def _names(items: List[dict]) -> str:
-    parts = []
-    for c in items:
-        first = (c["name"] or "").split(" ")[0]
-        parts.append(f"{first}'s birthday" if c["kind"] == "birthday" else f"{first}'s {c['years']}-yr {KIND_LABEL[c['kind']]}")
-    return ", ".join(parts[:-1]) + f" and {parts[-1]}" if len(parts) > 1 else parts[0]
-
 async def run_morning_celebrations(day_key: str):
     today_d = ddate.fromisoformat(day_key)
     items = [c for c in await compute_celebrations(today_d, 0)]
     if not items:
         await db.cron_runs.update_one({"key": f"celebrations-{day_key}"}, {"$set": {"status": "nothing_today", "sent": 0}})
         return
+    # celebrations: false stays unsubscribed. A missing flag still receives the push.
     subs = await db.push_subscriptions.find({"celebrations": {"$ne": False}}, {"_id": 0}).to_list(5000)
     by_user: dict = {}
     for sub in subs:
         by_user.setdefault(sub["user_id"], []).append(sub)
+    wanted = list(set(by_user) | {item["user_id"] for item in items})
+    people = {
+        u["user_id"]: u for u in await db.users.find(
+            {"user_id": {"$in": wanted}},
+            {"_id": 0, "user_id": 1, "name": 1, "role": 1, "site": 1, "managed_sites": 1},
+        ).to_list(len(wanted) or 1)
+    }
+    groups = await load_visibility_groups()
+    scoped_for = {}
+    for uid, viewer in people.items():
+        if uid in by_user and viewer.get("role") == "sub_admin" and not managed_branch_names(viewer):
+            scoped_for[uid] = await scoped_user_ids(viewer)
+    notices = {
+        note["user_id"]: note for note in morning_celebration_notices(
+            [people[uid] for uid in by_user if uid in people], items, people, groups, scoped_for,
+        )
+    }
     sent = 0
     for uid, user_subs in by_user.items():
-        mine = [c for c in items if c["user_id"] == uid]
-        others = [c for c in items if c["user_id"] != uid]
-        if mine:
-            first = (mine[0]["name"] or "").split(" ")[0]
-            occasions = " & ".join(KIND_LABEL[c["kind"]] for c in mine)
-            title = f"Happy {occasions}, {first}!"
-            body = "Wishing you a wonderful day from all of us." + (f" Also today: {_names(others)}." if others else "")
-        else:
-            title = "Celebrations today"
-            body = f"Today: {_names(others)}. Tap to send a wish."
-        sent += await push_to_subscriptions(user_subs, {"title": title, "body": body, "tag": f"celebrations-{day_key}", "url": "/dashboard"})
+        note = notices.get(uid)
+        if not note:
+            continue
+        sent += await push_to_subscriptions(user_subs, {
+            "title": note["title"], "body": note["body"], "tag": f"celebrations-{day_key}", "url": "/dashboard",
+        })
     await db.cron_runs.update_one({"key": f"celebrations-{day_key}"}, {"$set": {"status": "done", "sent": sent, "celebrations": len(items)}})
 
 @api_router.post("/cron/celebrations")

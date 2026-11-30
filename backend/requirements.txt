@@ -27,3 +27,5 @@ pillow>=13.0.0
 
 # Tests
 pytest==9.0.3
+mongomock==4.3.0
+mongomock-motor==0.0.36
