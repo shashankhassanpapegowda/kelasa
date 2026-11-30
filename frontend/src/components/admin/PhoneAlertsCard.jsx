@@ -12,7 +12,7 @@ const COPY = {
   },
   employee: {
     title: "Phone notifications",
-    off: "Get a notification on this phone when your leave is approved or rejected, and when a new announcement is posted.",
+    off: "Get a notification on this phone when leave is decided, a payslip is ready, or a new announcement is posted.",
     on: "Choose below what this phone should be notified about.",
   },
 };
@@ -21,7 +21,10 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const [state, setState] = useState("loading");
   const [devices, setDevices] = useState(0);
   const [silent, setSilent] = useState(false);
-  const [prefs, setPrefs] = useState({ leave_updates: true, announcements: true, celebrations: true, reminders: true });
+  const [prefs, setPrefs] = useState({
+    leave_updates: true, announcements: true, celebrations: true, reminders: true,
+    payslips: true, bank_updates: true, attendance_corrections: true,
+  });
   const [busy, setBusy] = useState(false);
   const copy = COPY[audience];
 
@@ -33,7 +36,15 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
       const { data } = await api.get("/push/status", { params: { endpoint: sub?.endpoint } });
       setDevices(data.devices);
       setSilent(!!data.silent);
-      setPrefs({ leave_updates: data.leave_updates !== false, announcements: data.announcements !== false, celebrations: data.celebrations !== false, reminders: data.reminders !== false });
+      setPrefs({
+        leave_updates: data.leave_updates !== false,
+        announcements: data.announcements !== false,
+        celebrations: data.celebrations !== false,
+        reminders: data.reminders !== false,
+        payslips: data.payslips !== false,
+        bank_updates: data.bank_updates !== false,
+        attendance_corrections: data.attendance_corrections !== false,
+      });
       setState(sub && data.this_device ? "on" : "off");
     } catch { setState(sub ? "on" : "off"); }
   };
@@ -52,9 +63,10 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   });
   const toggleSound = run(() => updateDevice({ silent: !silent }), silent ? "Sound on for this phone" : "Silent on this phone");
   const togglePref = (key, label) => run(() => updateDevice({ [key]: !prefs[key] }), `${label} ${prefs[key] ? "off" : "on"}`);
+  const personal = [["payslips", "Payslips"], ["bank_updates", "Bank details"], ["attendance_corrections", "Attendance corrections"]];
   const switches = audience === "employee"
-    ? [["leave_updates", "Leave updates"], ["reminders", "Check-out reminders"], ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]]
-    : [["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]];
+    ? [["leave_updates", "Leave updates"], ...personal, ["reminders", "Check-out reminders"], ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]]
+    : [...personal, ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]];
 
   const text = {
     loading: "Checking this device…",
@@ -68,7 +80,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const btn = "border border-border px-3 py-1.5 text-sm inline-flex items-center gap-1.5 hover:border-foreground disabled:opacity-50";
 
   return (
-    <div className="border border-border bg-card p-4 flex items-center justify-between gap-4 flex-wrap" data-testid="phone-alerts-card">
+    <div id="phone-notifications" className="border border-border bg-card p-4 flex items-center justify-between gap-4 flex-wrap" data-testid="phone-alerts-card">
       <div className="flex items-start gap-3 min-w-0">
         <DeviceMobile size={18} weight="bold" className={state === "on" ? "text-[#00A86B] mt-0.5" : "text-primary mt-0.5"}/>
         <div className="min-w-0">
@@ -112,7 +124,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
               {silent ? "Silent" : "Sound"}
             </button>
             <button onClick={test} disabled={busy} className={btn} data-testid="phone-alerts-test">
-              <PaperPlaneTilt size={14} weight="bold"/> Send test
+              <PaperPlaneTilt size={14} weight="bold"/> Send test notification
             </button>
             <button onClick={run(disablePush, "Notifications turned off")} disabled={busy} data-testid="phone-alerts-disable"
               className={`${btn} hover:border-[#FF3B30] hover:text-[#FF3B30]`}>

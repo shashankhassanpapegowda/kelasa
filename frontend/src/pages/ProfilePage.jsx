@@ -7,6 +7,7 @@ import AuthPhoto from "@/components/AuthPhoto";
 import ProfileNudge from "@/components/ProfileNudge";
 import CelebrationBanner from "@/components/CelebrationBanner";
 import { Camera, Trash, Bank, IdentificationCard, CalendarHeart, Clock, CheckCircle, XCircle } from "@phosphor-icons/react";
+import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 
 const inputCls = "w-full bg-background border border-border px-3 py-2 text-sm";
 const maxDate = new Date().toLocaleDateString("en-CA");
@@ -48,6 +49,10 @@ export default function ProfilePage() {
   const [p, setP] = useState(null);
   const load = () => api.get("/profile/me").then(r => setP(r.data)).catch(() => toast.error("Could not load profile"));
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (window.location.hash !== "#phone-notifications") return;
+    document.getElementById("phone-notifications")?.scrollIntoView({ block: "start" });
+  }, []);
 
   return (
     <div className="min-h-screen bg-background">
@@ -57,6 +62,9 @@ export default function ProfilePage() {
         <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">My Profile</h1>
         <CelebrationBanner/>
         <ProfileNudge profile={p} compact/>
+        <div className="mt-6">
+          <PhoneAlertsCard audience={user?.role === "admin" || user?.role === "sub_admin" ? "admin" : "employee"}/>
+        </div>
         {!p ? <div className="mt-8 text-sm text-muted-foreground">Loading…</div> : (
           <div className="mt-8 grid lg:grid-cols-2 gap-6 items-start">
             <AvatarSection p={p} onChange={(path) => { setP({ ...p, avatar_path: path }); setUser({ ...user, avatar_path: path }); }}/>

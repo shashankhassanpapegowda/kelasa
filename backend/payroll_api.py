@@ -38,6 +38,7 @@ from attendance_calc import shift_minutes
 from payroll_ndp import days_paid
 from payroll_pdf import default_template, render_payslip
 from work_timing import resolve_day
+from push_delivery import PUSH_URL
 
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -900,7 +901,7 @@ async def publish_run(run_id: str, request: Request):
             push(line["user_id"], {
                 "title": f"Your payslip for {label} is ready.",
                 "body": f"Your payslip for {label} is ready.",
-                "tag": f"payslip-{run['month']}", "url": "/salary",
+                "tag": f"payslip-{run['month']}", "url": PUSH_URL["payslip"],
             })
     await _log(request.state.user, "payroll_published", run.get("branch_name") or "",
                f"Published the {label} payroll for {run.get('branch_name')} and notified {len(lines)} employees")
@@ -954,7 +955,7 @@ async def resend_notifications(run_id: str, request: Request):
             if line.get("superseded"):
                 continue
             push(line["user_id"], {"title": f"Your payslip for {label} is ready.", "body": f"Your payslip for {label} is ready.",
-                                   "tag": f"payslip-{run['month']}", "url": "/salary"})
+                                   "tag": f"payslip-{run['month']}", "url": PUSH_URL["payslip"]})
             sent += 1
     await _log(request.state.user, "payroll_notified", run.get("branch_name") or "", f"Re-sent {label} payslip notifications to {sent} employees")
     return {"ok": True, "notified": sent}

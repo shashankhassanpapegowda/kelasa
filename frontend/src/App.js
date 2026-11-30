@@ -13,6 +13,7 @@ import WishesPage from "@/pages/WishesPage";
 import ChangePassword from "@/pages/ChangePassword";
 import ResetPassword from "@/pages/ResetPassword";
 import SalaryPage from "@/pages/SalaryPage";
+import PushPromptBanner from "@/components/PushPromptBanner";
 
 const isManager = (user) => user?.role === "admin" || user?.role === "sub_admin";
 
@@ -76,6 +77,7 @@ export default function App() {
     <div className="App">
       <BrowserRouter>
         <AuthProvider>
+          <PushPromptBanner/>
           <AppRouter/>
           <Toaster position="bottom-right" richColors/>
         </AuthProvider>

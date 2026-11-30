@@ -43,6 +43,10 @@ from staff_rules import (
     classify_leave_days, correction_window_error, empty_span_message, leave_warning_dates,
     absent_people_for, project_month_summary,
 )
+from push_delivery import (
+    PUSH_URL, delivery_for, log_snippet, preference_flags, preference_for_user_push,
+    public_payload, push_exception_body, subscription_is_dead,
+)
 from decimal import Decimal
 
 ROOT_DIR = Path(__file__).parent
@@ -252,6 +256,9 @@ class PushDeviceSettings(BaseModel):
     announcements: Optional[bool] = None
     celebrations: Optional[bool] = None
     reminders: Optional[bool] = None
+    payslips: Optional[bool] = None
+    bank_updates: Optional[bool] = None
+    attendance_corrections: Optional[bool] = None
 
 class WishIn(BaseModel):
     to_user_id: str
@@ -425,7 +432,7 @@ async def track_zone(user: dict, record: dict, lat: float, lng: float, accuracy:
             spawn_push(user["user_id"], {
                 "title": f"{user.get('name')} still outside · {minutes} min",
                 "body": f"{int(gap)} m outside {nearest['name']}",
-                "tag": open_alert["alert_id"], "url": "/admin#alerts",
+                "tag": open_alert["alert_id"], "url": PUSH_URL["geofence_alerts"],
             })
         await db.geofence_alerts.update_one({"alert_id": open_alert["alert_id"]}, {"$set": updates})
     elif not inside:
@@ -433,7 +440,7 @@ async def track_zone(user: dict, record: dict, lat: float, lng: float, accuracy:
         spawn_push(user["user_id"], {
             "title": f"{user.get('name')} left the branch area",
             "body": f"{int(gap)} m outside {nearest['name']}",
-            "tag": alert_id, "url": "/admin#live",
+            "tag": alert_id, "url": PUSH_URL["geofence_live"],
         })
         await db.geofence_alerts.insert_one({
             "alert_id": alert_id,
@@ -450,29 +457,44 @@ VAPID_PRIVATE_KEY = os.environ["VAPID_PRIVATE_KEY"]
 VAPID_SUBJECT = os.environ["VAPID_SUBJECT"]
 _push_tasks: set = set()
 
-def _send_webpush(sub: dict, body: str):
+def _send_webpush(sub: dict, body: str, ttl: int, urgency: str):
     webpush(
         subscription_info={"endpoint": sub["endpoint"], "keys": sub["keys"]},
         data=body, vapid_private_key=VAPID_PRIVATE_KEY,
-        vapid_claims={"sub": VAPID_SUBJECT}, ttl=600,
+        vapid_claims={"sub": VAPID_SUBJECT}, ttl=ttl,
+        headers={"Urgency": urgency},
     )
 
 async def push_to_subscriptions(subs: List[dict], payload: dict) -> int:
     sent, dead = 0, []
+    ttl, urgency = delivery_for(payload)
     for sub in subs:
-        body = json.dumps({**payload, "silent": bool(sub.get("silent"))}, separators=(",", ":"))
+        body = json.dumps(public_payload(payload, sub.get("silent")), separators=(",", ":"))
         try:
-            await asyncio.to_thread(_send_webpush, sub, body)
+            await asyncio.to_thread(_send_webpush, sub, body, ttl, urgency)
             sent += 1
         except WebPushException as exc:
-            code = getattr(exc.response, "status_code", None)
-            if code in (404, 410):
-                dead.append(sub["endpoint"])
+            code = getattr(exc, "status_code", None)
+            if code is None:
+                code = getattr(getattr(exc, "response", None), "status_code", None)
+            text = push_exception_body(exc)
             logger.warning(f"Push failed ({code}) for {sub.get('user_id')}")
+            if subscription_is_dead(sub.get("endpoint") or "", code, text):
+                dead.append(sub["endpoint"])
+                logger.info(
+                    "Pruning dead push subscription for %s after HTTP %s: %s",
+                    sub.get("user_id"), code, log_snippet(text),
+                )
+            else:
+                logger.warning(
+                    "Keeping push subscription for %s after HTTP %s (not a dead token): %s",
+                    sub.get("user_id"), code, log_snippet(text),
+                )
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Push error: {exc}")
     if dead:
         await db.push_subscriptions.delete_many({"endpoint": {"$in": dead}})
+        logger.info("Pruned %d dead push subscription(s)", len(dead))
     return sent
 
 async def push_to_managers_of(employee_id: str, payload: dict):
@@ -502,10 +524,15 @@ def leave_push_payload(req: dict, status: str, note: str, by: Optional[str]) -> 
         body += f"\nNote: {note}"
     elif by:
         body += f" · by {by}"
-    return {"title": f"Leave {status}", "body": body, "tag": f"leave_{req['leave_id']}", "url": "/leave"}
+    return {"title": f"Leave {status}", "body": body, "tag": f"leave_{req['leave_id']}", "url": PUSH_URL["leave_decision"]}
 
 async def push_to_user(user_id: str, payload: dict):
-    subs = await db.push_subscriptions.find({"user_id": user_id, "leave_updates": {"$ne": False}}, {"_id": 0}).to_list(50)
+    # Missing preference fields stay included ($ne False), so older subscription
+    # documents keep receiving payslip, bank and correction decisions.
+    preference = preference_for_user_push(payload)
+    subs = await db.push_subscriptions.find(
+        {"user_id": user_id, preference: {"$ne": False}}, {"_id": 0}
+    ).to_list(50)
     if subs:
         await push_to_subscriptions(subs, payload)
 
@@ -530,7 +557,7 @@ async def push_announcement(doc: dict):
     body = doc["body"] if len(doc["body"]) <= 180 else doc["body"][:177] + "…"
     sent = await push_to_subscriptions(subs, {
         "title": f"Notice: {doc['title']}", "body": body or f"New notice from {doc.get('author_name') or 'admin'}",
-        "tag": doc["announcement_id"], "url": "/",
+        "tag": doc["announcement_id"], "url": PUSH_URL["announcement"],
     })
     await db.announcements.update_one({"announcement_id": doc["announcement_id"]}, {"$set": {"pushed_devices": sent}})
 
@@ -559,7 +586,7 @@ async def push_leave_filed(employee: dict, req: dict):
         "title": "Leave request",
         "body": f"{employee.get('name') or 'An employee'} · {req['type_name']} · {dates}",
         "tag": f"leave_req_{req['leave_id']}",
-        "url": "/admin#leave",
+        "url": PUSH_URL["leave_filed"],
     })
 
 
@@ -578,7 +605,7 @@ async def push_correction_filed(employee: dict, reg: dict):
         "title": "Attendance correction",
         "body": f"{employee.get('name') or 'An employee'} asked to correct {nice}",
         "tag": f"reg_req_{reg['request_id']}",
-        "url": "/admin#corrections",
+        "url": PUSH_URL["correction_filed"],
     })
 
 def spawn_push(employee_id: str, payload: dict):
@@ -1375,7 +1402,7 @@ async def notify_over_break(user: dict, total: int, cap: int):
         "title": f"{name} is over the break limit",
         "body": f"{name} · {branch} · {total} min break (limit {cap})",
         "tag": f"over-break-{user.get('user_id')}-{user_local_today(user)}",
-        "url": "/admin#live",
+        "url": PUSH_URL["over_break"],
         "employee_name": name,
         "branch": branch,
         "minutes": total,
@@ -3179,10 +3206,7 @@ async def push_status(endpoint: Optional[str] = None, user: dict = Depends(get_c
     mine = mine or {}
     return {
         "devices": devices, "this_device": bool(mine), "silent": bool(mine.get("silent")),
-        "leave_updates": mine.get("leave_updates", True) is not False,
-        "announcements": mine.get("announcements", True) is not False,
-        "celebrations": mine.get("celebrations", True) is not False,
-        "reminders": mine.get("reminders", True) is not False,
+        **preference_flags(mine),
     }
 
 @api_router.patch("/push/subscribe")
@@ -3224,7 +3248,7 @@ async def push_test(user: dict = Depends(get_current_user)):
         "title": "Kelasa notifications are on",
         "body": "You'll get a notification when someone leaves a branch area." if manager
                 else "You'll get a notification when your leave is approved or rejected.",
-        "tag": "kelasa-test", "url": "/admin#alerts" if manager else "/leave",
+        "tag": "kelasa-test", "url": PUSH_URL["test_manager"] if manager else PUSH_URL["test_employee"],
     })
     return {"ok": True, "sent": sent, "devices": len(subs)}
 
@@ -3588,7 +3612,7 @@ async def request_bank_change(payload: BankDetailsIn, user: dict = Depends(get_c
     if subs:
         _track(asyncio.create_task(push_to_subscriptions(subs, {
             "title": "Bank details change request", "body": f"{user.get('name')} submitted new bank details for approval",
-            "tag": req["request_id"], "url": "/admin#team",
+            "tag": req["request_id"], "url": PUSH_URL["bank_filed"],
         })))
     return {"ok": True, "request": req}
 
@@ -3650,7 +3674,7 @@ async def admin_decide_bank(request_id: str, payload: BankDecision, user: dict =
         await save_profile_fields(req["user_id"], {"bank": {**bank, "approved_at": now_iso, "approved_by": user.get("name")}})
     await log_activity(user, f"bank_{payload.status}", req.get("user_name", ""), f"{req['ifsc']} ••{req['account_number'][-4:]}")
     body = f"Account ••{req['account_number'][-4:]} · {req['ifsc']}" + (f"\nNote: {note}" if note else "")
-    spawn_user_push(req["user_id"], {"title": f"Bank details {payload.status}", "body": body, "tag": request_id, "url": "/profile"})
+    spawn_user_push(req["user_id"], {"title": f"Bank details {payload.status}", "body": body, "tag": request_id, "url": PUSH_URL["bank_decision"]})
     return {"ok": True}
 
 def _this_year_occurrence(d: ddate, year: int) -> ddate:
@@ -3766,7 +3790,7 @@ async def send_wish(payload: WishIn, user: dict = Depends(get_current_user)):
     await db.wishes.insert_one(dict(doc))
     _track(asyncio.create_task(push_wish(payload.to_user_id, {
         "title": f"{user.get('name')} sent you a {KIND_LABEL[payload.kind]} wish",
-        "body": msg[:180], "tag": doc["wish_id"], "url": "/wishes",
+        "body": msg[:180], "tag": doc["wish_id"], "url": PUSH_URL["wish"],
     })))
     return {"ok": True, "wish": _wish_view(doc, user["user_id"])}
 
@@ -3815,7 +3839,7 @@ async def reply_wish(wish_id: str, payload: WishReply, user: dict = Depends(get_
     })
     other = w["from_user_id"] if i_am_to else w["to_user_id"]
     _track(asyncio.create_task(push_wish(other, {
-        "title": f"{user.get('name')} replied", "body": msg[:180], "tag": wish_id, "url": "/wishes",
+        "title": f"{user.get('name')} replied", "body": msg[:180], "tag": wish_id, "url": PUSH_URL["wish"],
     })))
     return {"ok": True, "message": entry}
 
@@ -3856,7 +3880,7 @@ async def run_morning_celebrations(day_key: str):
         else:
             title = "Celebrations today"
             body = f"Today: {_names(others)}. Tap to send a wish."
-        sent += await push_to_subscriptions(user_subs, {"title": title, "body": body, "tag": f"celebrations-{day_key}", "url": "/dashboard"})
+        sent += await push_to_subscriptions(user_subs, {"title": title, "body": body, "tag": f"celebrations-{day_key}", "url": PUSH_URL["celebration"]})
     await db.cron_runs.update_one({"key": f"celebrations-{day_key}"}, {"$set": {"status": "done", "sent": sent, "celebrations": len(items)}})
 
 @api_router.post("/cron/celebrations")
@@ -3915,7 +3939,7 @@ async def run_checkout_reminders() -> int:
             await push_to_subscriptions(subs, {
                 "title": "Forgot to check out?",
                 "body": f"Your shift ended at {end_label}. Tap to check out now — otherwise your hours will be counted only up to {end_label}.",
-                "tag": f"checkout_{rec['record_id']}", "url": "/dashboard",
+                "tag": f"checkout_{rec['record_id']}", "url": PUSH_URL["checkout_reminder"],
             })
             sent += 1
     return sent
@@ -3964,7 +3988,7 @@ async def run_missed_checkout_digest(day_key: str):
             title = f"All clear for {label}"
             body = "Everyone in your team checked out yesterday."
         sent += await push_to_subscriptions([x for x in subs if x["user_id"] == mid],
-                                            {"title": title, "body": body, "tag": f"missed-digest-{yday}", "url": "/reports"})
+                                            {"title": title, "body": body, "tag": f"missed-digest-{yday}", "url": PUSH_URL["missed_digest"]})
     await db.cron_runs.update_one({"key": f"missed-digest-{day_key}"}, {"$set": {"status": "done", "sent": sent, "missed": len(missed)}})
 
 @api_router.post("/cron/missed-checkout-digest")
@@ -4298,7 +4322,7 @@ async def decide_regularization(request_id: str, payload: RegularizationDecision
     _track(asyncio.create_task(push_to_user(reg["user_id"], {
         "title": f"Correction {payload.decision} for {nice}",
         "body": note or (f"Your times {reg['check_in']}–{reg['check_out']} were applied." if payload.decision == "approved" else ""),
-        "tag": f"reg_{request_id}", "url": "/calendar"})))
+        "tag": f"reg_{request_id}", "url": PUSH_URL["correction_decision"]})))
     return {"ok": True}
 
 # ---------- Full data export (admin only) ----------
