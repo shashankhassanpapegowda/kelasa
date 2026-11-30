@@ -67,6 +67,7 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
+    "postbuild": "node scripts/check-build.js",
     "test": "craco test"
   },
   "browserslist": {
