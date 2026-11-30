@@ -23,7 +23,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const [silent, setSilent] = useState(false);
   const [prefs, setPrefs] = useState({
     leave_updates: true, announcements: true, celebrations: true, reminders: true,
-    payslips: true, bank_updates: true, attendance_corrections: true,
+    payslips: true, bank_updates: true, attendance_corrections: true, messages: true,
   });
   const [busy, setBusy] = useState(false);
   const copy = COPY[audience];
@@ -44,6 +44,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
         payslips: data.payslips !== false,
         bank_updates: data.bank_updates !== false,
         attendance_corrections: data.attendance_corrections !== false,
+        messages: data.messages !== false,
       });
       setState(sub && data.this_device ? "on" : "off");
     } catch { setState(sub ? "on" : "off"); }
@@ -65,8 +66,8 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const togglePref = (key, label) => run(() => updateDevice({ [key]: !prefs[key] }), `${label} ${prefs[key] ? "off" : "on"}`);
   const personal = [["payslips", "Payslips"], ["bank_updates", "Bank details"], ["attendance_corrections", "Attendance corrections"]];
   const switches = audience === "employee"
-    ? [["leave_updates", "Leave updates"], ...personal, ["reminders", "Check-out reminders"], ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]]
-    : [...personal, ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"]];
+    ? [["leave_updates", "Leave updates"], ...personal, ["reminders", "Check-out reminders"], ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"], ["messages", "Chat messages"]]
+    : [...personal, ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"], ["messages", "Chat messages"]];
 
   const text = {
     loading: "Checking this device…",

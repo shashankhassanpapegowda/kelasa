@@ -6,7 +6,8 @@ import AppHeader from "@/components/AppHeader";
 import AuthPhoto from "@/components/AuthPhoto";
 import ProfileNudge from "@/components/ProfileNudge";
 import CelebrationBanner from "@/components/CelebrationBanner";
-import { Camera, Trash, Bank, IdentificationCard, CalendarHeart, Clock, CheckCircle, XCircle } from "@phosphor-icons/react";
+import { Camera, Trash, Bank, IdentificationCard, CalendarHeart, Clock, CheckCircle, XCircle, AddressBook } from "@phosphor-icons/react";
+import { Switch } from "@/components/ui/switch";
 import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 
 const inputCls = "w-full bg-background border border-border px-3 py-2 text-sm";
@@ -68,6 +69,7 @@ export default function ProfilePage() {
         {!p ? <div className="mt-8 text-sm text-muted-foreground">Loading…</div> : (
           <div className="mt-8 grid lg:grid-cols-2 gap-6 items-start">
             <AvatarSection p={p} onChange={(path) => { setP({ ...p, avatar_path: path }); setUser({ ...user, avatar_path: path }); }}/>
+            <DirectorySection p={p} onSaved={setP}/>
             <DatesSection p={p} onSaved={setP}/>
             <StatutorySection key={`${p.esi_not_applicable ? "na" : "esi"}-${p.epf_not_applicable ? "na" : "epf"}`} p={p} onSaved={setP}/>
             <BankSection p={p} reload={load}/>
@@ -120,6 +122,51 @@ function AvatarSection({ p, onChange }) {
         </div>
       </div>
     </Section>
+  );
+}
+
+function DirectorySection({ p, onSaved }) {
+  const toggle = async (flag, on) => {
+    try {
+      const { data } = await api.patch("/profile/me/directory", { [flag]: on });
+      onSaved(data);
+      toast.success(on ? "Shown in the directory" : "Hidden from the directory");
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not save");
+    }
+  };
+  return (
+    <Section icon={AddressBook} title="Directory" testid="profile-directory-section">
+      <p className="text-[11px] text-muted-foreground">
+        Phone and email stay off the People page unless you turn them on. You can’t change the values here — ask an admin if one is wrong.
+      </p>
+      <OptIn
+        id="profile-show-phone"
+        label="Show my phone in the directory"
+        value={p.phone || "Not on file"}
+        checked={!!p.directory_show_phone}
+        onChange={(on) => toggle("directory_show_phone", on)}
+      />
+      <OptIn
+        id="profile-show-email"
+        label="Show my email in the directory"
+        value={p.email || "Not on file"}
+        checked={!!p.directory_show_email}
+        onChange={(on) => toggle("directory_show_email", on)}
+      />
+    </Section>
+  );
+}
+
+function OptIn({ id, label, value, checked, onChange }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border border-border px-3 py-3">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium">{label}</label>
+        <div className="text-xs text-muted-foreground truncate mt-0.5">{value}</div>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} data-testid={id}/>
+    </div>
   );
 }
 

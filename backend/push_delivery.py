@@ -27,6 +27,7 @@ PREF_REMINDERS = "reminders"
 PREF_PAYSLIPS = "payslips"
 PREF_BANK = "bank_updates"
 PREF_CORRECTIONS = "attendance_corrections"
+PREF_MESSAGES = "messages"
 
 PUSH_PREF_KEYS = (
     PREF_LEAVE,
@@ -36,6 +37,7 @@ PUSH_PREF_KEYS = (
     PREF_PAYSLIPS,
     PREF_BANK,
     PREF_CORRECTIONS,
+    PREF_MESSAGES,
 )
 
 # Paths and admin tab hashes that exist in the React app

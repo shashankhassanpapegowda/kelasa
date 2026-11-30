@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import BranchEditModal from "@/components/admin/BranchEditModal";
+import VisibilityGroupsCard from "@/components/admin/VisibilityGroupsCard";
 import { Plus, Trash, MapPinArea, Users, PencilSimple } from "@phosphor-icons/react";
 
 export default function BranchesTab() {
@@ -77,6 +78,8 @@ export default function BranchesTab() {
           {branches.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">No branches yet. Add your first branch above.</div>}
         </div>
       </div>
+
+      <VisibilityGroupsCard branches={branches}/>
 
       {editing && (
         <BranchEditModal branch={editing} others={fenced.filter(b => b.unit_id !== editing.unit_id)}
