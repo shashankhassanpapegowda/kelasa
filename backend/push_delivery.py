@@ -15,6 +15,11 @@ PUSH_TTL_NORMAL = 24 * 60 * 60
 # and lines up with the default escalation interval.
 PUSH_TTL_LIVE = 30 * 60
 
+# Same-origin static files in frontend/public. Not under /api (auth) or /models (the only
+# path the service worker caches). The ?v= query busts browser and PWA caches.
+PUSH_ICON = "/icons/push-icon-192.png?v=2"
+PUSH_BADGE = "/icons/push-badge-96.png?v=2"
+
 PREF_LEAVE = "leave_updates"
 PREF_ANNOUNCEMENTS = "announcements"
 PREF_CELEBRATIONS = "celebrations"
@@ -204,6 +209,8 @@ def public_payload(payload: dict, silent: bool) -> dict:
     """Notification JSON. Delivery hints (keys starting with _) stay on the server."""
     body = {key: value for key, value in payload.items() if not str(key).startswith("_")}
     body["silent"] = bool(silent)
+    body.setdefault("icon", PUSH_ICON)
+    body.setdefault("badge", PUSH_BADGE)
     return body
 
 

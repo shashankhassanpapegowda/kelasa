@@ -3,6 +3,8 @@ import asyncio
 import inspect
 import json
 import os
+import struct
+from pathlib import Path
 
 os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
 os.environ.setdefault("DB_NAME", "test_database")
@@ -220,7 +222,14 @@ class TestDeliveryAndPruning:
 
     def test_public_payload_hides_delivery_hints(self):
         body = push_delivery.public_payload({"title": "Hi", "_ttl": 1, "_preference": "payslips"}, False)
-        assert body == {"title": "Hi", "silent": False}
+        assert body == {
+            "title": "Hi", "silent": False,
+            "icon": push_delivery.PUSH_ICON, "badge": push_delivery.PUSH_BADGE,
+        }
+        custom = push_delivery.public_payload({"title": "Hi", "icon": "/icons/other.png"}, True)
+        assert custom["icon"] == "/icons/other.png"
+        assert custom["badge"] == push_delivery.PUSH_BADGE
+        assert custom["silent"] is True
 
     def test_dead_subscription_matrix(self):
         dead = push_delivery.subscription_is_dead
@@ -302,6 +311,87 @@ class TestDeliveryAndPruning:
         assert bodies[0] == {
             "title": "Left the branch", "body": "30 m outside HQ",
             "tag": "gfa_1", "url": "/admin#live", "silent": False,
+            "icon": push_delivery.PUSH_ICON, "badge": push_delivery.PUSH_BADGE,
         }
         assert bodies[1]["silent"] is True
         assert all("_preference" not in body and "_ttl" not in body for body in bodies)
+        assert all(body["icon"] == push_delivery.PUSH_ICON and body["badge"] == push_delivery.PUSH_BADGE for body in bodies)
+
+
+PUBLIC = Path(__file__).resolve().parents[2] / "frontend" / "public"
+
+
+def _png(path):
+    from PIL import Image
+    return Image.open(path)
+
+
+class TestNotificationAndFaviconArt:
+    def test_push_icons_are_static_and_not_cached_or_authed(self):
+        for url in (push_delivery.PUSH_ICON, push_delivery.PUSH_BADGE):
+            path, _, query = url.partition("?")
+            assert path.startswith("/icons/")
+            assert not path.startswith("/api")
+            assert not path.startswith("/models")
+            assert query == "v=2"
+            assert (PUBLIC / path.lstrip("/")).is_file()
+        sw = (PUBLIC / "sw.js").read_text()
+        assert push_delivery.PUSH_ICON in sw and push_delivery.PUSH_BADGE in sw
+        assert "data.icon ||" in sw and "data.badge ||" in sw
+        # The only cache-first route is the face-model directory.
+        assert 'startsWith("/models/")' in sw
+
+    def test_push_icon_and_badge_pixels(self):
+        icon = _png(PUBLIC / "icons" / "push-icon-192.png")
+        assert icon.mode == "RGBA" and icon.size == (192, 192)
+        assert icon.getpixel((0, 0))[3] == 0
+        assert any(px[3] > 200 and px[0] < 80 for px in icon.getdata())
+
+        badge = _png(PUBLIC / "icons" / "push-badge-96.png")
+        assert badge.mode == "RGBA" and badge.size == (96, 96)
+        assert badge.getpixel((0, 0)) == (0, 0, 0, 0)
+        opaque = [px for px in badge.getdata() if px[3] > 200]
+        assert opaque
+        assert all(px[0] > 250 and px[1] > 250 and px[2] > 250 for px in opaque)
+
+    def test_favicon_is_transparent_and_apple_touch_uses_brand_blue(self):
+        for name in ("favicon-32.png", "favicon-48.png", "icon-192.png", "icon-512.png"):
+            im = _png(PUBLIC / "icons" / name)
+            assert im.mode == "RGBA"
+            assert im.getpixel((0, 0))[3] == 0
+
+        ico = (PUBLIC / "favicon.ico").read_bytes()
+        count = struct.unpack_from("<HHH", ico, 0)[2]
+        assert count == 3
+        sizes = set()
+        for i in range(count):
+            w, h, _pal, _res, _planes, bpp, _size, _off = struct.unpack_from("<BBBBHHII", ico, 6 + i * 16)
+            sizes.add((w, h))
+            assert bpp == 32
+        assert sizes == {(16, 16), (32, 32), (48, 48)}
+
+        apple = _png(PUBLIC / "icons" / "apple-touch-icon.png")
+        assert apple.mode == "RGB" and apple.size == (180, 180)
+        assert apple.getpixel((0, 0)) == (0x00, 0x47, 0xFF)
+
+        for name, size in (("maskable-192.png", 192), ("maskable-512.png", 512)):
+            im = _png(PUBLIC / "icons" / name).convert("RGB")
+            assert im.size == (size, size)
+            assert im.getpixel((0, 0)) == (255, 255, 255)
+            margin = int(size * 0.10)
+            outside = 0
+            for y in range(size):
+                for x in range(size):
+                    if im.getpixel((x, y)) != (255, 255, 255):
+                        if x < margin or y < margin or x >= size - margin or y >= size - margin:
+                            outside += 1
+            assert outside == 0
+
+        html = (PUBLIC / "index.html").read_text()
+        assert "favicon.ico?v=2" in html
+        assert "favicon-32.png?v=2" in html
+        assert "apple-touch-icon.png?v=2" in html
+        manifest = json.loads((PUBLIC / "manifest.json").read_text())
+        srcs = [icon["src"] for icon in manifest["icons"]]
+        assert all(src.endswith("?v=2") for src in srcs)
+        assert "/icons/maskable-512.png?v=2" in srcs
