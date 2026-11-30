@@ -3,32 +3,93 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import AppHeader from "@/components/AppHeader";
-import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle } from "@phosphor-icons/react";
+import AuthPhoto from "@/components/AuthPhoto";
+import ChatNotice from "@/components/ChatNotice";
+import { resizeChatPhoto } from "@/lib/chatPhoto";
+import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle, ImageSquare, Prohibit } from "@phosphor-icons/react";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
   wedding_anniversary: { label: "Wedding anniversary", icon: Heart, color: "#E91E63" },
   work_anniversary: { label: "Work anniversary", icon: Briefcase, color: "#0047FF" },
 };
-const fmtWhen = (iso) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtWhen = (iso) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const threadId = (item) => item?.thread_id || item?.wish_id;
+
+const preview = (item) => {
+  const last = item.last_message || (item.messages || [])[(item.messages || []).length - 1];
+  if (!last) return "No messages yet";
+  const text = (last.message || last.body || "").trim();
+  if (text) return text;
+  if (last.photo_path) return "Photo";
+  return "";
+};
 
 export default function WishesPage() {
   const { user } = useAuth();
+  const params = new URLSearchParams(window.location.search);
+  const withUser = params.get("with");
   const [items, setItems] = useState(null);
-  const [openId, setOpenId] = useState(() => new URLSearchParams(window.location.search).get("open"));
+  const [openId, setOpenId] = useState(params.get("open"));
+  const [live, setLive] = useState(null);
+  const [meta, setMeta] = useState({ chat_enabled: true, chat_disabled: false });
+  const [tick, setTick] = useState(0);
 
-  const load = () => api.get("/wishes").then(r => setItems(r.data.wishes || [])).catch(() => setItems([]));
-  useEffect(() => { load(); }, []);
+  const loadList = () => api.get("/wishes").then(r => {
+    setItems(r.data.wishes || []);
+    setMeta({ chat_enabled: r.data.chat_enabled !== false, chat_disabled: !!r.data.chat_disabled });
+  }).catch(() => setItems([]));
 
-  const open = items?.find(w => w.wish_id === openId) || null;
+  useEffect(() => { loadList(); }, []);
+
   useEffect(() => {
-    if (open?.unread) {
-      api.post(`/wishes/${open.wish_id}/read`).then(() => {
-        setItems(list => list.map(w => w.wish_id === open.wish_id ? { ...w, unread: false } : w));
-        window.dispatchEvent(new Event("kelasa-wishes-read"));
-      }).catch(() => {});
-    }
-  }, [open]);
+    if (!withUser) return undefined;
+    let stop = false;
+    api.post("/chat/open", { user_id: withUser }).then(r => {
+      if (stop) return;
+      const id = r.data.thread.thread_id;
+      setOpenId(id);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("with");
+      url.searchParams.set("open", id);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      loadList();
+    }).catch(e => toast.error(e?.response?.data?.detail || "Could not open that conversation"));
+    return () => { stop = true; };
+  }, [withUser]);
+
+  useEffect(() => {
+    const tick = () => { if (!document.hidden) loadList(); };
+    const id = setInterval(tick, 30000);
+    const onVis = () => { if (!document.hidden) loadList(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  useEffect(() => {
+    if (!openId) { setLive(null); return undefined; }
+    let stop = false;
+    const pull = () => {
+      if (document.hidden) return;
+      api.get(`/chat/threads/${openId}`).then(r => { if (!stop) setLive(r.data); }).catch(() => {});
+    };
+    pull();
+    const id = setInterval(pull, 5000);
+    const onVis = () => { if (!document.hidden) pull(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { stop = true; clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, [openId, tick]);
+
+  const selected = items?.find(item => threadId(item) === openId) || null;
+  useEffect(() => {
+    if (!openId || !selected?.unread) return;
+    api.post(`/chat/threads/${openId}/read`).then(() => {
+      setItems(list => (list || []).map(item => threadId(item) === openId ? { ...item, unread: false } : item));
+      window.dispatchEvent(new Event("kelasa-wishes-read"));
+    }).catch(() => {});
+  }, [openId, selected?.unread]);
+
+  const thread = live?.thread_id === openId ? live : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -36,16 +97,28 @@ export default function WishesPage() {
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="wishes-page">
         <div className="label-overline">Private</div>
         <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">Wishes</h1>
+        <p className="text-sm text-muted-foreground mt-2 max-w-xl">Wishes and direct messages live in the same inbox.</p>
+        <ChatNotice className="mt-2 max-w-xl"/>
+        {meta.chat_enabled === false && (
+          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-company-off">Chat is turned off for the company.</p>
+        )}
+        {meta.chat_disabled && (
+          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-account-off">Chat is turned off for your account. You can still read what's here.</p>
+        )}
         {!items ? <div className="mt-8 text-sm text-muted-foreground">Loading…</div> : items.length === 0 ? (
           <div className="mt-8 border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="wishes-empty">
-            No wishes yet. When a teammate celebrates, tap <strong>Wish</strong> on the home screen.
+            No conversations yet. Wish a teammate from the home screen, or message someone from People.
           </div>
         ) : (
           <div className="mt-8 grid md:grid-cols-[320px_1fr] gap-6 items-start">
             <div className="border border-border bg-card divide-y divide-border" data-testid="wishes-list">
-              {items.map(w => <ThreadRow key={w.wish_id} w={w} active={w.wish_id === openId} onClick={() => setOpenId(w.wish_id)}/>)}
+              {items.map(item => (
+                <ThreadRow key={threadId(item)} item={item} active={threadId(item) === openId} onClick={() => setOpenId(threadId(item))}/>
+              ))}
             </div>
-            {open ? <Thread key={open.wish_id} w={open} me={user?.user_id} onReplied={load}/> : (
+            {thread ? (
+              <Thread key={openId} thread={thread} me={user?.user_id} onChanged={() => { loadList(); setTick(value => value + 1); }}/>
+            ) : (
               <div className="border border-border bg-card p-8 text-sm text-muted-foreground hidden md:block">Pick a conversation.</div>
             )}
           </div>
@@ -55,66 +128,165 @@ export default function WishesPage() {
   );
 }
 
-function ThreadRow({ w, active, onClick }) {
-  const { icon: Icon, color } = KIND[w.kind];
-  const other = w.direction === "received" ? w.from_name : w.to_name;
-  const last = w.messages[w.messages.length - 1];
+function ThreadRow({ item, active, onClick }) {
+  const id = threadId(item);
+  const direct = item.thread_type === "direct";
+  const meta = KIND[item.kind] || { label: "Message", icon: ChatsCircle, color: "#111111" };
+  const Icon = direct ? ChatsCircle : meta.icon;
+  const color = direct ? "#0047FF" : meta.color;
+  const other = direct ? (item.other_name || "Conversation") : (item.direction === "received" ? item.from_name : item.to_name);
+  const subtitle = direct
+    ? "Direct message"
+    : (item.direction === "received" ? `Wished you · ${meta.label}` : `You wished · ${meta.label}`);
   return (
-    <button onClick={onClick} data-testid={`wish-thread-${w.wish_id}`}
+    <button onClick={onClick} data-testid={`wish-thread-${id}`}
       className={`w-full text-left p-3 flex items-start gap-3 transition-colors ${active ? "bg-secondary" : "hover:bg-secondary/50"}`}>
       <span className="w-8 h-8 rounded-full grid place-items-center text-white shrink-0" style={{ background: color }}><Icon size={14} weight="fill"/></span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="text-sm font-medium truncate">{other}</span>
-          {w.unread && <span className="w-2 h-2 rounded-full bg-primary shrink-0" data-testid={`wish-unread-${w.wish_id}`}/>}
+          {item.unread && <span className="w-2 h-2 rounded-full bg-primary shrink-0" data-testid={`wish-unread-${id}`}/>}
         </span>
-        <span className="block text-[11px] text-muted-foreground">{w.direction === "received" ? `Wished you · ${KIND[w.kind].label}` : `You wished · ${KIND[w.kind].label}`}</span>
-        <span className="block text-xs text-muted-foreground truncate mt-0.5">{last.message}</span>
+        <span className="block text-[11px] text-muted-foreground">{subtitle}</span>
+        <span className="block text-xs text-muted-foreground truncate mt-0.5">{preview(item)}</span>
       </span>
     </button>
   );
 }
 
-function Thread({ w, me, onReplied }) {
+function Thread({ thread, me, onChanged }) {
   const [msg, setMsg] = useState("");
+  const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [picked, setPicked] = useState({});
+  const fileRef = useRef(null);
   const end = useRef(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [w.messages.length]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [thread.messages?.length]);
 
-  const reply = async () => {
-    if (!msg.trim()) return;
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try { setPhoto(await resizeChatPhoto(file)); }
+    catch (err) { toast.error(err.message || "Could not use that photo"); }
+  };
+  const send = async () => {
+    if (!msg.trim() && !photo) return;
     setBusy(true);
-    try { await api.post(`/wishes/${w.wish_id}/reply`, { message: msg }); setMsg(""); onReplied(); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
+    try {
+      await api.post(`/chat/threads/${thread.thread_id}/messages`, { body: msg, image_b64: photo || undefined });
+      setMsg("");
+      setPhoto(null);
+      onChanged();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
     finally { setBusy(false); }
   };
-  const title = w.direction === "received" ? `${w.from_name} → you` : `You → ${w.to_name}`;
+  const toggleBlock = async () => {
+    try {
+      if (thread.blocked_by_me) {
+        await api.delete(`/chat/blocks/${thread.other_user_id}`);
+        toast.success("Unblocked");
+      } else {
+        await api.post("/chat/blocks", { user_id: thread.other_user_id });
+        toast.success("Blocked. You can still read what's already here.");
+      }
+      onChanged();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not update the block"); }
+  };
+  const report = async () => {
+    if (!reason.trim()) return toast.error("Say why you're reporting this");
+    const message_ids = Object.keys(picked).filter(id => picked[id]);
+    setBusy(true);
+    try {
+      await api.post("/chat/reports", {
+        thread_id: thread.thread_id,
+        reason,
+        ...(message_ids.length ? { message_ids } : {}),
+      });
+      toast.success("Report sent to the admin");
+      setReporting(false);
+      setReason("");
+      setPicked({});
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not send the report"); }
+    finally { setBusy(false); }
+  };
+
+  const direct = thread.thread_type === "direct";
+  const meta = KIND[thread.kind];
+  const title = direct
+    ? (thread.other_name || "Conversation")
+    : (thread.direction === "received" ? `${thread.from_name} → you` : `You → ${thread.to_name}`);
+
   return (
     <div className="border border-border bg-card flex flex-col" data-testid="wish-conversation">
-      <div className="p-4 border-b border-border flex items-center gap-2">
+      <div className="p-4 border-b border-border flex items-center gap-2 flex-wrap">
         <ChatsCircle size={16} weight="bold" className="text-primary"/>
         <span className="text-sm font-medium">{title}</span>
-        <span className="text-[10px] font-mono text-muted-foreground">{KIND[w.kind].label}{w.years ? ` · ${w.years} yrs` : ""} · {w.occasion_date}</span>
+        {!direct && meta && (
+          <span className="text-[10px] font-mono text-muted-foreground">{meta.label}{thread.years ? ` · ${thread.years} yrs` : ""} · {thread.occasion_date}</span>
+        )}
+        <span className="ml-auto flex items-center gap-2">
+          {thread.blocked_by_me ? (
+            <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1" data-testid="chat-unblock-btn">Unblock</button>
+          ) : (
+            <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1" data-testid="chat-block-btn">
+              <Prohibit size={12} weight="bold"/> Block
+            </button>
+          )}
+          <button type="button" onClick={() => setReporting(open => !open)} className="text-[11px] border border-border px-2 py-1" data-testid="chat-report-btn">Report</button>
+        </span>
       </div>
       <div className="p-4 space-y-3 max-h-[420px] overflow-y-auto">
-        {w.messages.map((m, i) => {
+        {(thread.messages || []).map((m) => {
           const mine = m.from_user_id === me;
+          const id = m.message_id || m.created_at;
           return (
-            <div key={i} className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid="wish-message-bubble">
+            <div key={id} className={`flex ${mine ? "justify-end" : "justify-start"}`} data-testid="wish-message-bubble">
               <div className={`max-w-[80%] px-3 py-2 text-sm ${mine ? "bg-foreground text-background" : "bg-secondary"}`}>
-                <div className="whitespace-pre-wrap break-words">{m.message}</div>
+                {m.photo_path && (
+                  <AuthPhoto path={m.photo_path} alt="Chat photo" className="max-w-full max-h-64 object-contain mb-2 bg-background"/>
+                )}
+                {!!(m.message || m.body) && <div className="whitespace-pre-wrap break-words">{m.message || m.body}</div>}
                 <div className={`text-[10px] mt-1 font-mono ${mine ? "opacity-60" : "text-muted-foreground"}`}>{mine ? "You" : m.from_name} · {fmtWhen(m.created_at)}</div>
+                {reporting && (
+                  <label className={`mt-1 flex items-center gap-1 text-[10px] ${mine ? "opacity-80" : "text-muted-foreground"}`}>
+                    <input type="checkbox" checked={!!picked[id]} onChange={() => setPicked(prev => ({ ...prev, [id]: !prev[id] }))}/>
+                    Include in report
+                  </label>
+                )}
               </div>
             </div>
           );
         })}
         <div ref={end}/>
       </div>
-      <div className="p-3 border-t border-border flex gap-2">
-        <input value={msg} onChange={e => setMsg(e.target.value)} onKeyDown={e => e.key === "Enter" && reply()} maxLength={500}
-          placeholder={w.direction === "received" ? "Say thanks…" : "Write a reply…"} className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="wish-reply-input"/>
-        <button onClick={reply} disabled={busy || !msg.trim()} data-testid="wish-reply-btn"
-          className="bg-foreground text-background px-3 py-2 hover:bg-primary transition-colors disabled:opacity-40"><PaperPlaneRight size={16} weight="bold"/></button>
+      <div className="p-3 border-t border-border space-y-2">
+        <ChatNotice/>
+        {reporting && (
+          <div className="flex gap-2" data-testid="chat-report-form">
+            <input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="Why are you reporting this?"
+              className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="chat-report-reason"/>
+            <button type="button" onClick={report} disabled={busy} className="border border-border px-3 py-2 text-sm" data-testid="chat-report-send">Send report</button>
+          </div>
+        )}
+        {thread.can_send ? (
+          <div className="flex gap-2 items-center">
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onFile}/>
+            <button type="button" onClick={() => fileRef.current?.click()} className="border border-border px-2 py-2" data-testid="chat-photo-btn" title="Attach a photo">
+              <ImageSquare size={16} weight="bold"/>
+            </button>
+            <input value={msg} onChange={e => setMsg(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} maxLength={500}
+              placeholder={thread.direction === "received" && !direct ? "Say thanks…" : "Write a message…"}
+              className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="wish-reply-input"/>
+            <button onClick={send} disabled={busy || (!msg.trim() && !photo)} data-testid="wish-reply-btn"
+              className="bg-foreground text-background px-3 py-2 hover:bg-primary transition-colors disabled:opacity-40"><PaperPlaneRight size={16} weight="bold"/></button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground" data-testid="chat-send-blocked">{thread.send_block || "You can't send a message here."}</p>
+        )}
+        {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="chat-photo-clear">Remove photo</button>}
       </div>
     </div>
   );

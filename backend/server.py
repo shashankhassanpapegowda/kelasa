@@ -255,14 +255,41 @@ class PushDeviceSettings(BaseModel):
     announcements: Optional[bool] = None
     celebrations: Optional[bool] = None
     reminders: Optional[bool] = None
+    messages: Optional[bool] = None
 
 class WishIn(BaseModel):
     to_user_id: str
     kind: Literal["birthday", "wedding_anniversary", "work_anniversary"]
-    message: str
+    message: str = ""
+    image_b64: Optional[str] = None
 
 class WishReply(BaseModel):
-    message: str
+    message: str = ""
+    image_b64: Optional[str] = None
+
+class ChatOpenIn(BaseModel):
+    user_id: str
+
+class ChatMessageIn(BaseModel):
+    body: str = ""
+    image_b64: Optional[str] = None
+
+class ChatBlockIn(BaseModel):
+    user_id: str
+
+class ChatReportIn(BaseModel):
+    thread_id: str
+    reason: str
+    message_ids: Optional[List[str]] = None
+
+class ChatUserToggle(BaseModel):
+    chat_disabled: bool
+
+class ChatCompanyToggle(BaseModel):
+    chat_enabled: bool
+
+class ChatReportDecision(BaseModel):
+    status: Literal["handled", "open"] = "handled"
 
 class ProfileUpdate(BaseModel):
     esi_not_applicable: Optional[bool] = None
@@ -1037,6 +1064,21 @@ async def ensure_indexes():
     await db.work_schedule_overrides.create_index([("user_id", 1), ("date", 1)], unique=True)
     await db.work_timing_audit.create_index([("user_id", 1), ("created_at", -1)])
     await db.branch_visibility_groups.create_index("group_id", unique=True)
+    await db.chat_conversations.create_index("conversation_id", unique=True)
+    await db.chat_conversations.create_index("pair_key", unique=True)
+    await db.chat_conversations.create_index("participant_ids")
+    await db.chat_conversations.create_index([("updated_at", -1)])
+    await db.chat_messages.create_index("message_id", unique=True)
+    await db.chat_messages.create_index([("conversation_id", 1), ("created_at", 1)])
+    # TTL is a backstop for the message documents. It does not delete files or
+    # embedded wish messages, and it only fires when created_at is a BSON date.
+    # The chat-purge cron is what actually removes both.
+    await db.chat_messages.create_index("created_at", expireAfterSeconds=7 * 24 * 60 * 60, name="chat_messages_ttl")
+    await db.chat_blocks.create_index([("blocker_id", 1), ("blocked_id", 1)], unique=True)
+    await db.chat_blocks.create_index("blocked_id")
+    await db.chat_reports.create_index("report_id", unique=True)
+    await db.chat_reports.create_index([("status", 1), ("created_at", -1)])
+    await db.chat_rate_events.create_index([("user_id", 1), ("kind", 1), ("created_at", 1)])
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
@@ -1054,7 +1096,11 @@ async def download_file(path: str, request: Request, auth: Optional[str] = Query
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != APP_NAME:
         raise HTTPException(status_code=404, detail="File not found")
-    if parts[1] != "avatars" and parts[2] != session["user_id"]:
+    if parts[1] == "chat":
+        # Stricter than other photos: the two people in the thread, and an admin.
+        # A sub-admin who is not one of those two is refused, even if they manage them.
+        await authorize_chat_photo(session["user_id"], parts[2])
+    elif parts[1] != "avatars" and parts[2] != session["user_id"]:
         viewer = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
         if not viewer or viewer.get("role") not in ("admin", "sub_admin"):
             raise HTTPException(status_code=403, detail="Not allowed")
@@ -3202,6 +3248,7 @@ async def push_status(endpoint: Optional[str] = None, user: dict = Depends(get_c
         "announcements": mine.get("announcements", True) is not False,
         "celebrations": mine.get("celebrations", True) is not False,
         "reminders": mine.get("reminders", True) is not False,
+        "messages": mine.get("messages", True) is not False,
     }
 
 @api_router.patch("/push/subscribe")
@@ -3787,6 +3834,7 @@ DIRECTORY_USER_FIELDS = {
     "_id": 0, "user_id": 1, "name": 1, "avatar_path": 1, "designation": 1, "department": 1,
     "site": 1, "employee_code": 1, "role": 1, "phone": 1, "email": 1,
     "directory_show_phone": 1, "directory_show_email": 1,
+    "pending_invite": 1, "chat_disabled": 1, "managed_sites": 1,
 }
 
 def _directory_sort_key(person: dict):
@@ -3839,8 +3887,12 @@ async def staff_directory(
     matched = matched[:DIRECTORY_LIMIT]
     today = local_today_date(user)
     badges = await _celebrating_by_user([person["user_id"] for person in matched if person.get("user_id")], today)
+    message_ok = await can_message_map(user, matched)
     return {
-        "people": [directory_card(person, badges.get(person.get("user_id"))) for person in matched],
+        "people": [
+            directory_card(person, badges.get(person.get("user_id")), message_ok.get(person.get("user_id"), False))
+            for person in matched
+        ],
         "branches": branches,
         "departments": departments,
     }
@@ -3852,7 +3904,8 @@ async def staff_directory_person(user_id: str, user: dict = Depends(get_current_
     if not target or not await viewer_can_see_user(user, target):
         raise HTTPException(status_code=404, detail="Not found")
     badges = await _celebrating_by_user([user_id], local_today_date(user))
-    return directory_card(target, badges.get(user_id))
+    message_ok = await can_message_map(user, [target])
+    return directory_card(target, badges.get(user_id), message_ok.get(user_id, False))
 
 async def _known_branch_names() -> set:
     return {site["name"] for site in await db.sites.find({}, {"_id": 0, "name": 1}).to_list(2000) if site.get("name")}
@@ -3960,109 +4013,39 @@ async def celebrations(days: int = Query(7, ge=0, le=31), user: dict = Depends(g
             )
     return {"today": today_d.isoformat(), "celebrations": items}
 
-# ---------- Wishes (private threads) ----------
-WISH_MAX = 500
+# ---------- Wishes and 1:1 directory chat ----------
+import directory_chat
 
-def _wish_view(w: dict, me: str) -> dict:
-    mine_is_to = w["to_user_id"] == me
-    w["direction"] = "received" if mine_is_to else "sent"
-    w["unread"] = not w.get("read_by_to" if mine_is_to else "read_by_from", False)
-    return w
-
-async def push_wish(user_id: str, payload: dict):
-    subs = await db.push_subscriptions.find({"user_id": user_id, "celebrations": {"$ne": False}}, {"_id": 0}).to_list(50)
-    if subs:
-        await push_to_subscriptions(subs, payload)
-
-@api_router.post("/wishes")
-async def send_wish(payload: WishIn, user: dict = Depends(get_current_user)):
-    msg = payload.message.strip()
-    if not msg:
-        raise HTTPException(status_code=400, detail="Write a message")
-    if len(msg) > WISH_MAX:
-        raise HTTPException(status_code=400, detail=f"Keep it under {WISH_MAX} characters")
-    if payload.to_user_id == user["user_id"]:
-        raise HTTPException(status_code=400, detail="You can't wish yourself")
-    today_d = local_today_date(user)
-    occasion = next((c for c in await compute_celebrations(today_d, 7, back=3)
-                     if c["user_id"] == payload.to_user_id and c["kind"] == payload.kind), None)
-    if not occasion:
-        raise HTTPException(status_code=400, detail="There's no celebration to wish them for right now")
-    target = await db.users.find_one(
-        {"user_id": payload.to_user_id},
-        {"_id": 0, "user_id": 1, "role": 1, "site": 1, "name": 1},
-    )
-    if not await viewer_can_see_user(user, target):
-        raise HTTPException(status_code=403, detail="You can only wish someone you can see in the directory.")
-    existing = await db.wishes.find_one(
-        {"from_user_id": user["user_id"], "to_user_id": payload.to_user_id, "kind": payload.kind, "occasion_date": occasion["date"]},
-        {"_id": 0},
-    )
-    if existing:
-        raise HTTPException(status_code=400, detail="You already sent a wish — reply in the conversation instead")
-    now_iso = now_utc().isoformat()
-    doc = {
-        "wish_id": f"wish_{uuid.uuid4().hex[:12]}", "to_user_id": payload.to_user_id, "to_name": occasion["name"],
-        "from_user_id": user["user_id"], "from_name": user.get("name"), "kind": payload.kind,
-        "occasion_date": occasion["date"], "years": occasion.get("years"),
-        "messages": [{"from_user_id": user["user_id"], "from_name": user.get("name"), "message": msg, "created_at": now_iso}],
-        "created_at": now_iso, "updated_at": now_iso, "read_by_from": True, "read_by_to": False,
-    }
-    await db.wishes.insert_one(dict(doc))
-    _track(asyncio.create_task(push_wish(payload.to_user_id, {
-        "title": f"{user.get('name')} sent you a {KIND_LABEL[payload.kind]} wish",
-        "body": msg[:180], "tag": doc["wish_id"], "url": "/wishes",
-    })))
-    return {"ok": True, "wish": _wish_view(doc, user["user_id"])}
-
-@api_router.get("/wishes")
-async def my_wishes(user: dict = Depends(get_current_user)):
-    me = user["user_id"]
-    docs = await db.wishes.find({"$or": [{"to_user_id": me}, {"from_user_id": me}]}, {"_id": 0}).sort("updated_at", -1).to_list(500)
-    items = [_wish_view(w, me) for w in docs]
-    return {"wishes": items, "unread": sum(1 for w in items if w["unread"])}
-
-@api_router.get("/wishes/unread-count")
-async def wishes_unread(user: dict = Depends(get_current_user)):
-    me = user["user_id"]
-    n = await db.wishes.count_documents({"$or": [
-        {"to_user_id": me, "read_by_to": False}, {"from_user_id": me, "read_by_from": False},
-    ]})
-    return {"unread": n}
-
-async def _wish_for_participant(wish_id: str, me: str) -> dict:
-    w = await db.wishes.find_one({"wish_id": wish_id}, {"_id": 0})
-    if not w or me not in (w["to_user_id"], w["from_user_id"]):
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return w
-
-@api_router.post("/wishes/{wish_id}/read")
-async def read_wish(wish_id: str, user: dict = Depends(get_current_user)):
-    w = await _wish_for_participant(wish_id, user["user_id"])
-    field = "read_by_to" if w["to_user_id"] == user["user_id"] else "read_by_from"
-    await db.wishes.update_one({"wish_id": wish_id}, {"$set": {field: True}})
-    return {"ok": True}
-
-@api_router.post("/wishes/{wish_id}/reply")
-async def reply_wish(wish_id: str, payload: WishReply, user: dict = Depends(get_current_user)):
-    msg = payload.message.strip()
-    if not msg:
-        raise HTTPException(status_code=400, detail="Write a message")
-    if len(msg) > WISH_MAX:
-        raise HTTPException(status_code=400, detail=f"Keep it under {WISH_MAX} characters")
-    w = await _wish_for_participant(wish_id, user["user_id"])
-    now_iso = now_utc().isoformat()
-    i_am_to = w["to_user_id"] == user["user_id"]
-    entry = {"from_user_id": user["user_id"], "from_name": user.get("name"), "message": msg, "created_at": now_iso}
-    await db.wishes.update_one({"wish_id": wish_id}, {
-        "$push": {"messages": entry},
-        "$set": {"updated_at": now_iso, "read_by_to": i_am_to, "read_by_from": not i_am_to},
-    })
-    other = w["from_user_id"] if i_am_to else w["to_user_id"]
-    _track(asyncio.create_task(push_wish(other, {
-        "title": f"{user.get('name')} replied", "body": msg[:180], "tag": wish_id, "url": "/wishes",
-    })))
-    return {"ok": True, "message": entry}
+directory_chat.configure({
+    "router": api_router,
+    "db": db,
+    "now_utc": now_utc,
+    "put_object": put_object,
+    "scrub_object": scrub_object,
+    "log_activity": log_activity,
+    "push_to_subscriptions": push_to_subscriptions,
+    "track": _track,
+    "get_current_user": get_current_user,
+    "require_admin": require_admin,
+    "load_visibility_groups": load_visibility_groups,
+    "scoped_ids_for_directory": scoped_ids_for_directory,
+    "compute_celebrations": compute_celebrations,
+    "local_today_date": local_today_date,
+    "KIND_LABEL": KIND_LABEL,
+    "APP_NAME": APP_NAME,
+    "WishIn": WishIn,
+    "WishReply": WishReply,
+    "ChatOpenIn": ChatOpenIn,
+    "ChatMessageIn": ChatMessageIn,
+    "ChatBlockIn": ChatBlockIn,
+    "ChatReportIn": ChatReportIn,
+    "ChatUserToggle": ChatUserToggle,
+    "ChatCompanyToggle": ChatCompanyToggle,
+    "ChatReportDecision": ChatReportDecision,
+})
+can_message_map = directory_chat.can_message_map
+authorize_chat_photo = directory_chat.authorize_chat_photo
+run_chat_purge = directory_chat.run_chat_purge
 
 # ---------- Morning celebrations cron ----------
 def _cron_authorized(request: Request) -> bool:
@@ -4071,6 +4054,8 @@ def _cron_authorized(request: Request) -> bool:
     if not header.startswith("Bearer "):
         return False
     return hmac.compare_digest(header[7:].encode(), expected.encode())
+
+directory_chat.mount_cron(api_router, _cron_authorized)
 
 async def run_morning_celebrations(day_key: str):
     today_d = ddate.fromisoformat(day_key)

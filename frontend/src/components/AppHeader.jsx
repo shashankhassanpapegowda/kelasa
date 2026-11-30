@@ -10,11 +10,21 @@ export default function AppHeader() {
   const loc = useLocation();
   const [unread, setUnread] = useState(0);
   useEffect(() => {
-    const load = () => api.get("/wishes/unread-count").then(r => setUnread(r.data.unread || 0)).catch(() => {});
+    const load = () => {
+      if (document.hidden) return;
+      api.get("/wishes/unread-count").then(r => setUnread(r.data.unread || 0)).catch(() => {});
+    };
     load();
-    const id = setInterval(load, 60000);
+    const onPeopleOrWishes = loc.pathname === "/directory" || loc.pathname === "/wishes";
+    const id = setInterval(load, onPeopleOrWishes ? 30000 : 60000);
+    const onVis = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVis);
     window.addEventListener("kelasa-wishes-read", load);
-    return () => { clearInterval(id); window.removeEventListener("kelasa-wishes-read", load); };
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("kelasa-wishes-read", load);
+    };
   }, [loc.pathname]);
   const navigate = useNavigate();
   const isManager = user?.role === "admin" || user?.role === "sub_admin";
