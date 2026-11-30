@@ -19,14 +19,20 @@ self.addEventListener("fetch", (event) => {
   }));
 });
 
+// Full-colour notification icon and the Android status-bar badge.
+// Absolute same-origin paths. nginx serves them from frontend/public with no auth.
+// The fetch handler above only caches /models/, so these are never intercepted.
+const PUSH_ICON = "/icons/push-icon-192.png?v=2";
+const PUSH_BADGE = "/icons/push-badge-96.png?v=2";
+
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (_) { /* plain text */ }
   const title = data.title || "Kelasa alert";
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || "",
-    icon: "/kelasa-icon-192.png",
-    badge: "/kelasa-icon-192.png",
+    icon: data.icon || PUSH_ICON,
+    badge: data.badge || PUSH_BADGE,
     tag: data.tag || "kelasa",
     renotify: true,
     requireInteraction: !data.silent,

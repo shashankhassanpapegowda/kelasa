@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { api, setToken, setUnauthorizedHandler } from "@/lib/api";
+import { syncPushSubscription } from "@/lib/push";
 
 const AuthContext = createContext(null);
 
@@ -29,6 +30,12 @@ export function AuthProvider({ children }) {
     });
     checkAuth();
   }, [checkAuth]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    syncPushSubscription().catch(() => {});
+    return undefined;
+  }, [user]);
 
   const logout = async () => {
     try {

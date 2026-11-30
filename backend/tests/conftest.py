@@ -1,6 +1,10 @@
 import os
 import pytest
 import requests
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "directory_api: HTTP tests for the staff directory")
 from datetime import datetime, timezone, timedelta
 from pymongo import MongoClient
 

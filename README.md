@@ -43,6 +43,7 @@ All times are Asia/Kolkata. Each job is a `POST` to the backend with `Authorizat
 | checkout-reminders | every 15 minutes | `/api/cron/checkout-reminders` |
 | missed-checkout-digest | daily 08:00 | `/api/cron/missed-checkout-digest` |
 | selfie-purge | daily 03:00 | `/api/cron/selfie-purge` |
+| chat-purge | hourly at :15 | `/api/cron/chat-purge` |
 
 Endpoints acknowledge with 2xx immediately and do the work in the background.
 See `docs/crons.md` for what each does.

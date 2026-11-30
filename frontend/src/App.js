@@ -10,9 +10,11 @@ import Reports from "@/pages/Reports";
 import LeavePage from "@/pages/LeavePage";
 import ProfilePage from "@/pages/ProfilePage";
 import WishesPage from "@/pages/WishesPage";
+import DirectoryPage from "@/pages/DirectoryPage";
 import ChangePassword from "@/pages/ChangePassword";
 import ResetPassword from "@/pages/ResetPassword";
 import SalaryPage from "@/pages/SalaryPage";
+import PushPromptBanner from "@/components/PushPromptBanner";
 
 const isManager = (user) => user?.role === "admin" || user?.role === "sub_admin";
 
@@ -62,6 +64,7 @@ function AppRouter() {
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard/></ProtectedRoute>}/>
       <Route path="/leave" element={<ProtectedRoute><LeavePage/></ProtectedRoute>}/>
       <Route path="/profile" element={<ProtectedRoute><ProfilePage/></ProtectedRoute>}/>
+      <Route path="/directory" element={<ProtectedRoute><DirectoryPage/></ProtectedRoute>}/>
       <Route path="/wishes" element={<ProtectedRoute><WishesPage/></ProtectedRoute>}/>
       <Route path="/salary" element={<ProtectedRoute><SalaryGate/></ProtectedRoute>}/>
       <Route path="/admin" element={<ProtectedRoute managerOnly><AdminPanel/></ProtectedRoute>}/>
@@ -76,6 +79,7 @@ export default function App() {
     <div className="App">
       <BrowserRouter>
         <AuthProvider>
+          <PushPromptBanner/>
           <AppRouter/>
           <Toaster position="bottom-right" richColors/>
         </AuthProvider>

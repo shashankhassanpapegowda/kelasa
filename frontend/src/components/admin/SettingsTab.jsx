@@ -52,7 +52,7 @@ export const DataExportCard = () => {
         <div className="flex gap-3 border border-[#FF3B30]/30 bg-[#FF3B30]/5 p-3 text-sm" data-testid="data-export-warning">
           <ShieldWarning size={20} weight="fill" className="text-[#FF3B30] shrink-0"/>
           <div>
-            This file contains <b>all employee personal data</b> — bank details, IDs, attendance, photos and login password hashes.
+            This file contains <b>all employee personal data</b> — bank details, IDs, attendance, photos, chat messages and login password hashes.
             Store it securely and never share it. Use it only to move Kelasa to your own server.
           </div>
         </div>
