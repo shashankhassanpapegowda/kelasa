@@ -18,7 +18,8 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import PayrollTab from "@/components/admin/PayrollTab";
 import TimingsTab from "@/components/admin/TimingsTab";
-import { Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings, ClockCounterClockwise, MapPinArea, BellRinging, Camera, PencilSimpleLine, GearSix, CurrencyInr, Clock } from "@phosphor-icons/react";
+import ChatsTab from "@/components/admin/ChatsTab";
+import { Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings, ClockCounterClockwise, MapPinArea, BellRinging, Camera, PencilSimpleLine, GearSix, CurrencyInr, Clock, ChatsCircle } from "@phosphor-icons/react";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Gauge },
@@ -28,6 +29,7 @@ const TABS = [
   { id: "leave", label: "Leave", icon: AirplaneTilt },
   { id: "calendar", label: "Holidays", icon: CalendarBlank },
   { id: "notices", label: "Notices", icon: Megaphone },
+  { id: "chats", label: "Chats", icon: ChatsCircle, adminOnly: true },
   { id: "alerts", label: "Alerts", icon: BellRinging },
   { id: "corrections", label: "Corrections", icon: PencilSimpleLine, adminOnly: true },
   { id: "selfies", label: "Selfies", icon: Camera },
@@ -128,6 +130,7 @@ export default function AdminPanel() {
             {tab === "leave" && <LeaveTab isAdmin={isAdmin} currentUserId={user?.user_id} onDecided={refreshPending}/>}
             {tab === "calendar" && <CalendarTab isAdmin/>}
             {tab === "notices" && <NoticesTab/>}
+            {tab === "chats" && isAdmin && <ChatsTab/>}
             {tab === "branches" && isAdmin && <BranchesTab/>}
             {tab === "alerts" && <AlertsTab/>}
             {tab === "corrections" && isAdmin && <CorrectionsTab onChange={refreshPending}/>}

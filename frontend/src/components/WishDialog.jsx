@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { X, PaperPlaneRight } from "@phosphor-icons/react";
+import { X, PaperPlaneRight, ImageSquare } from "@phosphor-icons/react";
+import ChatNotice from "@/components/ChatNotice";
+import { resizeChatPhoto } from "@/lib/chatPhoto";
 
 const SUGGEST = {
   birthday: ["Happy birthday! Have a fantastic day!", "Many happy returns of the day!", "Wishing you a great year ahead!"],
@@ -12,12 +14,21 @@ const SUGGEST = {
 
 export default function WishDialog({ c, onClose, onSent }) {
   const [msg, setMsg] = useState("");
+  const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try { setPhoto(await resizeChatPhoto(file)); }
+    catch (err) { toast.error(err.message || "Could not use that photo"); }
+  };
   const send = async () => {
-    if (!msg.trim()) return toast.error("Write a message");
+    if (!msg.trim() && !photo) return toast.error("Write a message or attach a photo");
     setBusy(true);
     try {
-      const { data } = await api.post("/wishes", { to_user_id: c.user_id, kind: c.kind, message: msg });
+      const { data } = await api.post("/wishes", { to_user_id: c.user_id, kind: c.kind, message: msg, image_b64: photo || undefined });
       toast.success(`Wish sent to ${c.name?.split(" ")[0]}`);
       onSent(data.wish);
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
@@ -41,10 +52,17 @@ export default function WishDialog({ c, onClose, onSent }) {
           </div>
           <textarea value={msg} onChange={e => setMsg(e.target.value)} rows={4} maxLength={500} autoFocus
             placeholder="Write something nice…" className="w-full bg-background border border-border px-3 py-2 text-sm" data-testid="wish-message"/>
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] text-muted-foreground">Only {c.name?.split(" ")[0]} will see this.</span>
-            <button onClick={send} disabled={busy} data-testid="wish-send-btn"
-              className="bg-foreground text-background px-4 py-2 text-sm inline-flex items-center gap-1.5 hover:bg-primary transition-colors disabled:opacity-50">
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onFile}/>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()} className="text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary" data-testid="wish-photo-btn">
+              <ImageSquare size={12} weight="bold"/> Photo
+            </button>
+            {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="wish-photo-clear">Remove photo</button>}
+          </div>
+          <div className="flex items-end justify-between gap-3">
+            <ChatNotice className="max-w-[220px]"/>
+            <button onClick={send} disabled={busy || (!msg.trim() && !photo)} data-testid="wish-send-btn"
+              className="bg-foreground text-background px-4 py-2 text-sm inline-flex items-center gap-1.5 hover:bg-primary transition-colors disabled:opacity-50 shrink-0">
               <PaperPlaneRight size={14} weight="bold"/> Send wish
             </button>
           </div>

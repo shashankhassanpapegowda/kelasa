@@ -417,7 +417,7 @@ def directory_opted_in(person: dict, flag: str) -> bool:
     return isinstance(person, dict) and person.get(flag) is True
 
 
-def directory_card(person: dict, celebrating: Optional[Sequence[str]] = None) -> dict:
+def directory_card(person: dict, celebrating: Optional[Sequence[str]] = None, can_message: Optional[bool] = None) -> dict:
     """Public directory fields only. Phone and email are copied only when opted in."""
     card = {
         "user_id": person.get("user_id"),
@@ -435,6 +435,8 @@ def directory_card(person: dict, celebrating: Optional[Sequence[str]] = None) ->
         card["phone"] = person.get("phone")
     if directory_opted_in(person, "directory_show_email"):
         card["email"] = person.get("email")
+    if can_message is not None:
+        card["can_message"] = bool(can_message)
     return card
 
 

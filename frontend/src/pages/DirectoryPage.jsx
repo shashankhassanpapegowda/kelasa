@@ -7,7 +7,7 @@ import AppHeader from "@/components/AppHeader";
 import AuthPhoto from "@/components/AuthPhoto";
 import WishDialog from "@/components/WishDialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Briefcase, Cake, CheckCircle, HandHeart, Heart, MagnifyingGlass, Phone, EnvelopeSimple } from "@phosphor-icons/react";
+import { Briefcase, Cake, CheckCircle, ChatCircle, HandHeart, Heart, MagnifyingGlass, Phone, EnvelopeSimple } from "@phosphor-icons/react";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -152,8 +152,8 @@ function groupPeople(people) {
 function PersonCard({ person, onOpen }) {
   const celebrating = person.celebrating || [];
   return (
-    <button type="button" onClick={onOpen} data-testid={`directory-card-${person.user_id}`}
-      className="text-left border border-border bg-card p-3 flex items-center gap-3 hover:border-foreground transition-colors min-w-0">
+    <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === "Enter" && onOpen()} data-testid={`directory-card-${person.user_id}`}
+      className="text-left border border-border bg-card p-3 flex items-center gap-3 hover:border-foreground transition-colors min-w-0 cursor-pointer">
       <AuthPhoto path={person.avatar_path} className="w-12 h-12 rounded-full object-cover border border-border shrink-0"
         fallback={<div className="w-12 h-12 rounded-full bg-secondary grid place-items-center text-sm font-medium">{person.name?.[0] || "?"}</div>}/>
       <span className="min-w-0 flex-1">
@@ -173,7 +173,13 @@ function PersonCard({ person, onOpen }) {
           </span>
         )}
       </span>
-    </button>
+      {person.can_message && (
+        <Link to={`/wishes?with=${person.user_id}`} onClick={e => e.stopPropagation()} data-testid={`directory-message-${person.user_id}`}
+          className="shrink-0 text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary hover:text-primary">
+          <ChatCircle size={12} weight="bold"/> Message
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -198,6 +204,12 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
         {profile.phone && <Row label="Phone" value={<a href={`tel:${profile.phone}`} className="inline-flex items-center gap-1 text-primary"><Phone size={12} weight="bold"/>{profile.phone}</a>}/>}
         {profile.email && <Row label="Email" value={<a href={`mailto:${profile.email}`} className="inline-flex items-center gap-1 text-primary break-all"><EnvelopeSimple size={12} weight="bold"/>{profile.email}</a>}/>}
       </dl>
+      {profile.user_id !== me && profile.can_message && (
+        <Link to={`/wishes?with=${profile.user_id}`} data-testid={`directory-sheet-message-${profile.user_id}`}
+          className="mt-6 w-full border border-foreground px-3 py-2 text-sm inline-flex items-center justify-center gap-1.5 hover:bg-foreground hover:text-background">
+          <ChatCircle size={14} weight="bold"/> Message
+        </Link>
+      )}
       {profile.user_id !== me && celebrating.length > 0 && (
         <div className="mt-6 space-y-2">
           {celebrating.map(kind => {
