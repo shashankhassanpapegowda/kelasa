@@ -1,4 +1,10 @@
-self.addEventListener("install", () => self.skipWaiting());
+// Take over as soon as a new sw.js is installed. Push subscriptions belong to
+// the registration, not this script, and the only Cache Storage this worker
+// uses is the face-model cache below. Activating it does not pin an old JS
+// bundle or touch the IndexedDB offline punch queue.
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
 const MODEL_CACHE = "kelasa-face-models-v2";
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith("kelasa-face-models-") && k !== MODEL_CACHE) await caches.delete(k);

@@ -45,6 +45,21 @@ export async function registerServiceWorker() {
   }
 }
 
+// Ask the browser to revalidate /sw.js. The new worker activates itself
+// (skipWaiting + clients.claim). This does not unsubscribe push or clear caches.
+export async function updateServiceWorker() {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg) reg = await registerServiceWorker();
+    if (!reg || typeof reg.update !== "function") return reg;
+    await reg.update();
+    return reg;
+  } catch {
+    return null;
+  }
+}
+
 export async function currentSubscription() {
   if (!pushSupported()) return null;
   const reg = await navigator.serviceWorker.getRegistration("/");
