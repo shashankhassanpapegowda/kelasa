@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import url('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
 
 @tailwind base;
@@ -71,6 +71,43 @@
         font-family: 'Space Grotesk', sans-serif;
         @apply text-4xl font-semibold tracking-tight;
     }
+}
+
+html[lang="kn"] body,
+html[lang="kn"] button,
+html[lang="kn"] input,
+html[lang="kn"] textarea,
+html[lang="kn"] select {
+    font-family: "Noto Sans Kannada", "Hubballi", "Inter", system-ui, sans-serif;
+}
+html[lang="kn"] h1,
+html[lang="kn"] h2,
+html[lang="kn"] h3,
+html[lang="kn"] .stat-value {
+    font-family: "Noto Sans Kannada", "Hubballi", "Space Grotesk", sans-serif;
+    letter-spacing: 0;
+    line-height: 1.3;
+}
+html[lang="kn"] .label-overline,
+html[lang="kn"] .uppercase {
+    text-transform: none;
+    letter-spacing: 0;
+    line-height: 1.45;
+}
+html[lang="kn"] button,
+html[lang="kn"] a {
+    line-height: 1.35;
+}
+.kelasa-visit-icon { background: transparent; border: none; }
+.kelasa-visit-pin {
+    display: block;
+    width: 16px;
+    height: 16px;
+    background: #7C3AED;
+    border: 2px solid white;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
 /* Leaflet overrides */

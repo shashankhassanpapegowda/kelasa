@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import AuthPhoto from "@/components/AuthPhoto";
 import { AirplaneTilt } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
-export default function AbsentToday({ heading = "Absent today" }) {
+export default function AbsentToday({ heading }) {
+  const { t } = useI18n();
+  const title = heading || t("dash.absent");
   const [data, setData] = useState(null);
 
   useEffect(() => {
@@ -18,12 +21,12 @@ export default function AbsentToday({ heading = "Absent today" }) {
       <div className="p-4 border-b border-border flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <AirplaneTilt size={16} weight="bold" className="text-primary"/>
-          <span className="label-overline">{heading}</span>
+          <span className="label-overline">{title}</span>
         </div>
         <span className="font-mono text-xs text-muted-foreground" data-testid="absent-today-count">{data ? count : "—"}</span>
       </div>
-      {!data ? <div className="p-4 text-sm text-muted-foreground">Loading…</div>
-        : count === 0 ? <div className="p-4 text-sm text-muted-foreground" data-testid="absent-today-empty">Nobody on approved leave.</div>
+      {!data ? <div className="p-4 text-sm text-muted-foreground">{t("absent.loading")}</div>
+        : count === 0 ? <div className="p-4 text-sm text-muted-foreground" data-testid="absent-today-empty">{t("absent.empty")}</div>
         : (
           <div className="divide-y divide-border">
             {branches.map(group => (

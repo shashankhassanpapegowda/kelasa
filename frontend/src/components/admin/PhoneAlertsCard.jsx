@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { pushSupported, isIOS, isStandalone, currentSubscription, enablePush, disablePush, updateDevice } from "@/lib/push";
 import { DeviceMobile, BellSimpleRinging, BellSimpleSlash, PaperPlaneTilt, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const COPY = {
   admin: {
@@ -18,6 +19,7 @@ const COPY = {
 };
 
 export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) {
+  const { t } = useI18n();
   const [state, setState] = useState("loading");
   const [devices, setDevices] = useState(0);
   const [silent, setSilent] = useState(false);
@@ -26,7 +28,9 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
     payslips: true, bank_updates: true, attendance_corrections: true, messages: true,
   });
   const [busy, setBusy] = useState(false);
-  const copy = COPY[audience];
+  const copy = audience === "employee"
+    ? { title: t("phone.title"), off: t("phone.off"), on: t("phone.on") }
+    : { title: t("phone.adminTitle"), off: COPY.admin.off, on: COPY.admin.on };
 
   const refresh = async () => {
     if (!pushSupported()) return setState(isIOS() && !isStandalone() ? "ios-install" : "unsupported");
@@ -59,21 +63,21 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   };
   const test = run(async () => {
     const { data } = await api.post("/push/test");
-    if (!data.sent) throw new Error("Couldn't reach your devices — turn notifications off and on again");
-    toast.success(`Test sent to ${data.sent} device${data.sent === 1 ? "" : "s"}`);
+    if (!data.sent) throw new Error(t("phone.testFail"));
+    toast.success(t("phone.testSent", { count: data.sent }));
   });
   const toggleSound = run(() => updateDevice({ silent: !silent }), silent ? "Sound on for this phone" : "Silent on this phone");
   const togglePref = (key, label) => run(() => updateDevice({ [key]: !prefs[key] }), `${label} ${prefs[key] ? "off" : "on"}`);
-  const personal = [["payslips", "Payslips"], ["bank_updates", "Bank details"], ["attendance_corrections", "Attendance corrections"]];
+  const personal = [["payslips", t("phone.payslips")], ["bank_updates", t("phone.bank")], ["attendance_corrections", t("phone.corrections")]];
   const switches = audience === "employee"
-    ? [["leave_updates", "Leave updates"], ...personal, ["reminders", "Check-out reminders"], ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"], ["messages", "Chat messages"]]
-    : [...personal, ["announcements", "Announcements"], ["celebrations", "Celebrations & wishes"], ["messages", "Chat messages"]];
+    ? [["leave_updates", t("phone.leave")], ...personal, ["reminders", t("phone.reminders")], ["announcements", t("phone.announcements")], ["celebrations", t("phone.celebrations")], ["messages", t("phone.messages")]]
+    : [...personal, ["announcements", t("phone.announcements")], ["celebrations", t("phone.celebrations")], ["messages", t("phone.messages")]];
 
   const text = {
-    loading: "Checking this device…",
-    unsupported: "This browser can't receive notifications. Use Chrome or Samsung Internet on Android, or the Home Screen app on iPhone.",
-    "ios-install": "On iPhone: tap Share → Add to Home Screen, open Kelasa from the icon, sign in, then turn this on here.",
-    denied: "Notifications are blocked for this site. Allow them in your browser or phone settings, then reload.",
+    loading: t("phone.checking"),
+    unsupported: t("phone.unsupported"),
+    "ios-install": t("phone.ios"),
+    denied: t("phone.denied"),
     off: copy.off,
     on: copy.on,
   }[state];
@@ -88,14 +92,14 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
           <div className="text-sm font-medium flex items-center gap-2 flex-wrap">
             {copy.title}
             <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 ${state === "on" ? "bg-[#00A86B] text-white" : "bg-secondary text-muted-foreground"}`} data-testid="phone-alerts-status">
-              {state === "on" ? "ON" : "OFF"}
+              {state === "on" ? t("common.on") : t("common.off")}
             </span>
             {state === "on" && (
               <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 border border-border" data-testid="phone-alerts-sound-status">
-                {silent ? "SILENT" : "SOUND"}
+                {silent ? t("phone.silent") : t("phone.sound")}
               </span>
             )}
-            {devices > 0 && <span className="text-[10px] font-mono text-muted-foreground" data-testid="phone-alerts-devices">{devices} device{devices > 1 ? "s" : ""}</span>}
+            {devices > 0 && <span className="text-[10px] font-mono text-muted-foreground" data-testid="phone-alerts-devices">{t("phone.devices", { count: devices })}</span>}
           </div>
           <div className="text-xs text-muted-foreground max-w-xl">{text}</div>
           {state === "on" && (
@@ -113,23 +117,23 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
       </div>
       <div className="flex items-center gap-2 flex-wrap">
         {state === "off" && (
-          <button onClick={run(enablePush, "Notifications turned on")} disabled={busy} data-testid="phone-alerts-enable"
+          <button onClick={run(enablePush, t("phone.enabled"))} disabled={busy} data-testid="phone-alerts-enable"
             className="bg-foreground text-background px-3 py-1.5 text-sm inline-flex items-center gap-1.5 hover:bg-primary transition-colors disabled:opacity-50">
-            <BellSimpleRinging size={14} weight="bold"/> Turn on for this phone
+            <BellSimpleRinging size={14} weight="bold"/> {t("phone.enable")}
           </button>
         )}
         {state === "on" && (
           <>
             <button onClick={toggleSound} disabled={busy} className={btn} data-testid="phone-alerts-sound-toggle">
               {silent ? <SpeakerSlash size={14} weight="bold"/> : <SpeakerHigh size={14} weight="bold"/>}
-              {silent ? "Silent" : "Sound"}
+              {silent ? t("phone.silent") : t("phone.sound")}
             </button>
             <button onClick={test} disabled={busy} className={btn} data-testid="phone-alerts-test">
-              <PaperPlaneTilt size={14} weight="bold"/> Send test notification
+              <PaperPlaneTilt size={14} weight="bold"/> {t("phone.test")}
             </button>
-            <button onClick={run(disablePush, "Notifications turned off")} disabled={busy} data-testid="phone-alerts-disable"
+            <button onClick={run(disablePush, t("phone.disabled"))} disabled={busy} data-testid="phone-alerts-disable"
               className={`${btn} hover:border-[#FF3B30] hover:text-[#FF3B30]`}>
-              <BellSimpleSlash size={14} weight="bold"/> Turn off
+              <BellSimpleSlash size={14} weight="bold"/> {t("phone.disable")}
             </button>
           </>
         )}

@@ -61,6 +61,8 @@ const VERB = {
   announcement_removed: "Removed notice \"{t}\"",
   data_export: "Started a full data export ({t})",
   regularization_requested: "{t} requested an attendance correction",
+  offline_punch_synced: "{t} synced an offline punch",
+  visit_logged: "{t} logged a field visit",
   regularization_approved: "Approved attendance correction for {t}",
   regularization_rejected: "Rejected attendance correction for {t}",
   employees_imported: "Imported employees from a file",

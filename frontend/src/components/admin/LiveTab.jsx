@@ -5,9 +5,13 @@ import MapView from "@/components/MapView";
 import AuthPhoto from "@/components/AuthPhoto";
 import PhotoModal from "@/components/admin/PhotoModal";
 import { fmtTime, fmtDuration, fmtAgo, fmtAcc, accClass, today } from "@/lib/format";
-import { Broadcast, GpsFix, Path as PathIcon } from "@phosphor-icons/react";
+import { Broadcast, GpsFix, MapPin, Path as PathIcon } from "@phosphor-icons/react";
+import { OfflineSyncBadge } from "@/components/OfflineBanner";
+import { purposeLabel } from "@/components/VisitLog";
+import { useI18n } from "@/lib/i18n";
 
 export default function LiveTab() {
+  const { t } = useI18n();
   const [liveEmployees, setLiveEmployees] = useState([]);
   const [liveOn, setLiveOn] = useState(true);
   const [date, setDate] = useState(today());
@@ -38,7 +42,7 @@ export default function LiveTab() {
     try {
       const res = await api.get(`/admin/employees/${emp.user_id}/route?date=${date}`);
       setEmpRoute(res.data);
-    } catch { setEmpRoute({ pings: [], attendance: [] }); }
+    } catch { setEmpRoute({ pings: [], attendance: [], visits: [] }); }
   };
 
   useEffect(() => { if (selectedEmp) openEmp(selectedEmp); /* eslint-disable-next-line */ }, [date]);
@@ -116,13 +120,32 @@ export default function LiveTab() {
           <div className="lg:col-span-2 h-[460px] border-b lg:border-b-0 lg:border-r border-border">
             {!selectedEmp
               ? <div className="h-full grid place-items-center text-sm text-muted-foreground p-6 text-center">Pick someone from the on-duty list or the Team tab to inspect their route.</div>
-              : empRoute.pings?.length === 0
+              : (empRoute.pings?.length || 0) === 0 && (empRoute.visits?.length || 0) === 0
                 ? <div className="h-full grid place-items-center text-sm text-muted-foreground p-6 text-center">No location pings on {date}.</div>
-                : <MapView pings={empRoute.pings}/>}
+                : <MapView pings={empRoute.pings || []} visits={empRoute.visits || []} onOpenVisit={(v) => v.photo_path && setPhotoModal({ path: v.photo_path, label: "Visit", record: v, kind: "visit" })}/>}
           </div>
           <div className="max-h-[460px] overflow-y-auto" data-testid="timeline">
             <div className="p-4 border-b border-border"><span className="label-overline">Timeline</span></div>
             <div className="divide-y divide-border">
+              {(empRoute.visits || []).length > 0 && (
+                <div className="p-4" data-testid="route-visits">
+                  <div className="text-xs label-overline mb-2">Visits</div>
+                  {(empRoute.visits || []).map(v => (
+                    <div key={v.visit_id} className="py-2 flex gap-2" data-testid={`route-visit-${v.visit_id}`}>
+                      {v.photo_path && (
+                        <button type="button" onClick={() => setPhotoModal({ path: v.photo_path, label: "Visit", record: { ...v, name: selectedEmp?.name }, kind: "visit" })}>
+                          <AuthPhoto path={v.photo_path} alt={v.place_name} className="w-10 h-10 object-cover border border-border" fallback={<div className="w-10 h-10 bg-secondary"/>}/>
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium flex items-center gap-1"><MapPin size={12} weight="fill" className="text-[#7C3AED]"/> {v.place_name}</div>
+                        <div className="text-xs text-muted-foreground">{purposeLabel(v, t)} · {fmtTime(v.visited_at)}</div>
+                        {v.note && <div className="text-xs mt-0.5">{v.note}</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {(empRoute.attendance || []).map(r => (
                 <div key={r.record_id} className="p-4">
                   <div className="flex items-center gap-2 mb-2">
@@ -138,7 +161,7 @@ export default function LiveTab() {
                     )}
                   </div>
                   <div className="text-xs label-overline mb-1">Session</div>
-                  <div className="font-mono text-sm">{fmtTime(r.check_in)} → {r.check_out ? fmtTime(r.check_out) : "live"}</div>
+                  <div className="font-mono text-sm flex items-center gap-2 flex-wrap">{fmtTime(r.check_in)} → {r.check_out ? fmtTime(r.check_out) : "live"} <OfflineSyncBadge record={r}/></div>
                   <div className="text-xs text-muted-foreground mt-1">
                     {fmtDuration(r.net_work_minutes ?? r.duration_minutes)} net · {r.total_break_minutes || 0}m break
                     {r.late_by_minutes > 0 && <span className="text-[#FF3B30]"> · {r.late_by_minutes}m late</span>}

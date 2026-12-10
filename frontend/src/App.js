@@ -15,16 +15,19 @@ import ChangePassword from "@/pages/ChangePassword";
 import ResetPassword from "@/pages/ResetPassword";
 import SalaryPage from "@/pages/SalaryPage";
 import PushPromptBanner from "@/components/PushPromptBanner";
+import { I18nProvider, useI18n } from "@/lib/i18n";
+import { OfflinePunchProvider } from "@/lib/offlinePunch";
 
 const isManager = (user) => user?.role === "admin" || user?.role === "sub_admin";
 
 function ProtectedRoute({ children, managerOnly = false, allowPasswordChange = false }) {
   const { user, loading } = useAuth();
+  const { t } = useI18n();
   if (loading) {
     return (
       <div className="min-h-screen grid place-items-center p-8">
         <div className="w-72">
-          <div className="label-overline mb-3">Loading</div>
+          <div className="label-overline mb-3">{t("app.loading")}</div>
           <div className="loading-bar"/>
         </div>
       </div>
@@ -77,13 +80,17 @@ function AppRouter() {
 export default function App() {
   return (
     <div className="App">
-      <BrowserRouter>
-        <AuthProvider>
-          <PushPromptBanner/>
-          <AppRouter/>
-          <Toaster position="bottom-right" richColors/>
-        </AuthProvider>
-      </BrowserRouter>
+      <I18nProvider>
+        <BrowserRouter>
+          <AuthProvider>
+            <OfflinePunchProvider>
+              <PushPromptBanner/>
+              <AppRouter/>
+              <Toaster position="bottom-right" richColors/>
+            </OfflinePunchProvider>
+          </AuthProvider>
+        </BrowserRouter>
+      </I18nProvider>
     </div>
   );
 }

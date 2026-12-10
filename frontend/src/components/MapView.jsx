@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { MapContainer, TileLayer, Polyline, CircleMarker, Tooltip, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
+import AuthPhoto from "@/components/AuthPhoto";
 
 // Fix default icon issue
 delete L.Icon.Default.prototype._getIconUrl;
@@ -8,6 +9,14 @@ L.Icon.Default.mergeOptions({
   iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
   iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+
+const visitIcon = L.divIcon({
+  className: "kelasa-visit-icon",
+  html: '<span class="kelasa-visit-pin"></span>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 18],
+  popupAnchor: [0, -16],
 });
 
 function FitBounds({ points }) {
@@ -24,8 +33,10 @@ function FitBounds({ points }) {
   return null;
 }
 
-export default function MapView({ pings = [], height = "100%" }) {
-  const center = pings.length ? [pings[0].lat, pings[0].lng] : [12.9716, 77.5946]; // Bengaluru default
+export default function MapView({ pings = [], visits = [], onOpenVisit, height = "100%" }) {
+  const stops = (visits || []).filter((v) => v.lat != null && v.lng != null);
+  const points = [...pings, ...stops];
+  const center = points.length ? [points[0].lat, points[0].lng] : [12.9716, 77.5946]; // Bengaluru default
   const polyline = pings.map(p => [p.lat, p.lng]);
 
   return (
@@ -64,7 +75,24 @@ export default function MapView({ pings = [], height = "100%" }) {
             </CircleMarker>
           );
         })}
-        <FitBounds points={pings}/>
+        {stops.map((v) => (
+          <Marker key={v.visit_id} position={[v.lat, v.lng]} icon={visitIcon}>
+            <Popup>
+              <div className="min-w-[150px] max-w-[220px] text-xs" data-testid={`visit-popup-${v.visit_id}`}>
+                <div className="font-semibold">{v.place_name}</div>
+                <div>{v.purpose === "other" && v.purpose_text ? v.purpose_text : (v.purpose_label || v.purpose)}</div>
+                <div className="font-mono mt-0.5">{v.visited_at ? new Date(v.visited_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</div>
+                {v.note && <div className="mt-1">{v.note}</div>}
+                {v.photo_path && (
+                  <button type="button" onClick={() => onOpenVisit?.(v)} className="mt-1 block w-full" data-testid={`visit-popup-photo-${v.visit_id}`}>
+                    <AuthPhoto path={v.photo_path} alt={v.place_name} className="w-full h-20 object-cover" fallback={<div className="w-full h-16 bg-secondary"/>}/>
+                  </button>
+                )}
+              </div>
+            </Popup>
+          </Marker>
+        ))}
+        <FitBounds points={points}/>
       </MapContainer>
     </div>
   );

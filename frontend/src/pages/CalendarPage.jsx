@@ -8,11 +8,14 @@ import { DayDetail } from "@/components/calendar/DayDetail";
 import { CalendarBlank, ListBullets, CaretLeft, CaretRight, DownloadSimple, ClockCounterClockwise, Camera } from "@phosphor-icons/react";
 import PhotoLightbox from "@/components/calendar/PhotoLightbox";
 import { dayHasSelfies, dayPhotoShots } from "@/components/calendar/dayPhotos.mjs";
+import { useI18n } from "@/lib/i18n";
 
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 const shiftMonth = (m, n) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
-const ListView = ({ days, onSelect }) => (
+const ListView = ({ days, onSelect }) => {
+  const { t, locale } = useI18n();
+  return (
   <div className="divide-y divide-border" data-testid="calendar-list">
     {days.filter(d => d.status !== "future").slice().reverse().map(d => {
       const st = STATUS[d.status] || STATUS.future;
@@ -21,16 +24,16 @@ const ListView = ({ days, onSelect }) => (
         <button key={d.date} onClick={() => onSelect(d.date)} className="w-full py-3 flex items-center gap-3 text-left hover:bg-secondary/50 px-1" data-testid={`list-day-${d.date}`}>
           <div className="w-12 text-center shrink-0">
             <div className="text-lg font-semibold leading-none">{Number(d.date.slice(8))}</div>
-            <div className="text-[11px] text-muted-foreground">{new Date(`${d.date}T00:00:00`).toLocaleDateString([], { weekday: "short" })}</div>
+            <div className="text-[11px] text-muted-foreground">{new Date(`${d.date}T00:00:00`).toLocaleDateString(locale, { weekday: "short" })}</div>
           </div>
-          <span className={`text-[11px] px-2 py-0.5 rounded shrink-0 w-24 text-center ${st.cell}`}>{st.label}</span>
+          <span className={`text-[11px] px-2 py-0.5 rounded shrink-0 min-w-24 text-center ${st.cell}`}>{t(`status.${d.status}`)}</span>
           <div className="flex-1 min-w-0">
             <div className="font-mono text-sm text-muted-foreground truncate">
-              {first ? `${fmtTime(first.check_in)} → ${last.check_out ? fmtTime(last.check_out) : "on duty"}` : (d.holiday || "")}
+              {first ? `${fmtTime(first.check_in)} → ${last.check_out ? fmtTime(last.check_out) : t("cal.onDuty")}` : (d.holiday || "")}
             </div>
             {d.timing && (
               <div className="text-[11px] text-muted-foreground truncate" data-testid={`list-timing-${d.date}`}>
-                {d.timing.off || !d.timing.working ? "Scheduled off" : `${d.timing.start}–${d.timing.end}`}
+                {d.timing.off || !d.timing.working ? t("cal.scheduledOff") : `${d.timing.start}–${d.timing.end}`}
               </div>
             )}
           </div>
@@ -40,25 +43,27 @@ const ListView = ({ days, onSelect }) => (
       );
     })}
   </div>
-);
+  );
+};
 
 const num = (v) => (v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 
 const MonthSummary = ({ summary, fallbackCounts, worked }) => {
+  const { t } = useI18n();
   const s = summary || {};
   const present = summary ? num(s.present) : (fallbackCounts.present || 0);
   const half = summary ? num(s.half_days) : (fallbackCounts.half_day || 0);
   const late = summary ? num(s.late) : (fallbackCounts.late || 0);
   const leave = summary ? num(s.paid_leave_days) : (fallbackCounts.leave || 0);
   const cards = [
-    ["Present", half ? `${present} · ${half} half` : present, "present"],
-    ["Late", late, "late"],
-    ["Leave", leave, "leave"],
-    ["Holidays", summary ? num(s.holidays) : "—", "holidays"],
-    ["Weekly offs", summary ? num(s.weekly_offs) : "—", "weekly-offs"],
-    ["Absent / LOP", summary ? num(s.lop) : (fallbackCounts.absent || 0), "absent"],
-    ["Overtime", summary ? fmtDuration(s.overtime_minutes) : fmtDuration(0), "overtime"],
-    ["Days paid", summary ? num(s.ndp) : "—", "days-paid"],
+    [t("cal.present"), half ? t("cal.half", { present, half }) : present, "present"],
+    [t("cal.late"), late, "late"],
+    [t("cal.leave"), leave, "leave"],
+    [t("cal.holidays"), summary ? num(s.holidays) : "—", "holidays"],
+    [t("cal.weeklyOffs"), summary ? num(s.weekly_offs) : "—", "weekly-offs"],
+    [t("cal.absent"), summary ? num(s.lop) : (fallbackCounts.absent || 0), "absent"],
+    [t("cal.overtime"), summary ? fmtDuration(s.overtime_minutes) : fmtDuration(0), "overtime"],
+    [t("cal.daysPaid"), summary ? num(s.ndp) : "—", "days-paid"],
   ];
   return (
     <div className="space-y-2" data-testid="calendar-summary">
@@ -67,38 +72,42 @@ const MonthSummary = ({ summary, fallbackCounts, worked }) => {
           <div key={id} className="bg-card border border-border rounded-lg p-3" data-testid={`summary-${id}`}>
             <div className="text-lg font-semibold font-mono">{v}</div>
             <div className="text-[11px] text-muted-foreground uppercase tracking-wide">{k}</div>
-            {id === "overtime" && <div className="text-[10px] text-muted-foreground">Not paid</div>}
+            {id === "overtime" && <div className="text-[10px] text-muted-foreground">{t("cal.notPaid")}</div>}
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-muted-foreground">Days paid matches a draft payroll run for this month, before any manual change. Overtime is shown only — it is not added to pay. Worked {fmtDuration(worked)}.</p>
+      <p className="text-[11px] text-muted-foreground">{t("cal.summaryNote", { worked: fmtDuration(worked) })}</p>
     </div>
   );
 };
 
-const MyCorrections = ({ items }) => (
+const MyCorrections = ({ items }) => {
+  const { t, locale } = useI18n();
+  return (
   <section className="bg-card border border-border rounded-xl p-5" data-testid="my-corrections">
     <div className="flex items-center gap-2 mb-3">
       <ClockCounterClockwise size={18} weight="bold"/>
-      <span className="font-semibold">Pending Regularization</span>
+      <span className="font-semibold">{t("cal.corrections")}</span>
     </div>
-    {items.length === 0 ? <div className="text-sm text-muted-foreground">No correction requests. Tap a day to request one.</div> : (
+    {items.length === 0 ? <div className="text-sm text-muted-foreground">{t("cal.noCorrections")}</div> : (
       <div className="divide-y divide-border">
         {items.map(r => (
           <div key={r.request_id} className="py-2.5 flex items-center justify-between gap-3 text-sm" data-testid={`my-correction-${r.request_id}`}>
             <div>
-              <div className="font-medium">{new Date(`${r.date}T00:00:00`).toLocaleDateString([], { day: "numeric", month: "short" })} · <span className="font-mono">{r.check_in}–{r.check_out}</span></div>
+              <div className="font-medium">{new Date(`${r.date}T00:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" })} · <span className="font-mono">{r.check_in}–{r.check_out}</span></div>
               <div className="text-xs text-muted-foreground truncate max-w-[240px]">{r.manager_note ? `Manager: ${r.manager_note}` : r.reason}</div>
             </div>
-            <span className={`text-[11px] px-2 py-0.5 uppercase ${r.status === "approved" ? "bg-[#E7F7EE] text-[#15803D]" : r.status === "rejected" ? "bg-[#FDE4E4] text-[#DC2626]" : "bg-[#FEF3C7] text-[#B45309]"}`}>{r.status}</span>
+            <span className={`text-[11px] px-2 py-0.5 ${r.status === "approved" ? "bg-[#E7F7EE] text-[#15803D]" : r.status === "rejected" ? "bg-[#FDE4E4] text-[#DC2626]" : "bg-[#FEF3C7] text-[#B45309]"}`}>{t(`status.${r.status}`)}</span>
           </div>
         ))}
       </div>
     )}
   </section>
-);
+  );
+};
 
 export default function CalendarPage() {
+  const { t, locale } = useI18n();
   const [month, setMonth] = useState(thisMonth());
   const [view, setView] = useState("calendar");
   const [cal, setCal] = useState(null);
@@ -107,7 +116,7 @@ export default function CalendarPage() {
   const [regs, setRegs] = useState([]);
 
   const load = () => {
-    api.get(`/me/calendar?month=${month}`).then(r => setCal(r.data)).catch(() => toast.error("Could not load your calendar"));
+    api.get(`/me/calendar?month=${month}`).then(r => setCal(r.data)).catch(() => toast.error(t("cal.loadFail")));
     api.get("/regularizations/mine").then(r => setRegs((r.data.items || []).filter(x => x.status !== "cancelled").slice(0, 8))).catch(() => {});
   };
   useEffect(() => { setCal(null); load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [month]);
@@ -118,10 +127,10 @@ export default function CalendarPage() {
       const res = await api.get(`/me/calendar.csv?month=${month}`, { responseType: "blob" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(res.data); a.download = `my_attendance_${month}.csv`; a.click();
-    } catch { toast.error("Download failed"); }
+    } catch { toast.error(t("cal.downloadFail")); }
   };
 
-  const title = new Date(`${month}-01T00:00:00`).toLocaleDateString([], { month: "long", year: "numeric" });
+  const title = new Date(`${month}-01T00:00:00`).toLocaleDateString(locale, { month: "long", year: "numeric" });
   const day = cal?.days.find(d => d.date === selected);
   const c = cal?.counts || {};
   const lightboxDay = lightbox ? cal?.days.find(d => d.date === lightbox.date) : null;
@@ -146,9 +155,9 @@ export default function CalendarPage() {
       <AppHeader/>
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5" data-testid="calendar-page">
         <div className="flex items-center justify-between">
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">Calendar</h1>
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">{t("cal.title")}</h1>
           <div className="flex items-center gap-2">
-            <button onClick={download} className="p-2.5 border border-border rounded-full hover:bg-secondary" title="Download CSV" data-testid="calendar-download"><DownloadSimple size={18}/></button>
+            <button onClick={download} className="p-2.5 border border-border rounded-full hover:bg-secondary" title={t("cal.download")} data-testid="calendar-download"><DownloadSimple size={18}/></button>
             <div className="flex bg-secondary rounded-full p-1" data-testid="calendar-view-toggle">
               <button onClick={() => setView("calendar")} data-testid="view-calendar" className={`p-2 rounded-full transition-colors ${view === "calendar" ? "bg-card shadow text-primary" : "text-muted-foreground"}`}><CalendarBlank size={20} weight="bold"/></button>
               <button onClick={() => setView("list")} data-testid="view-list" className={`p-2 rounded-full transition-colors ${view === "list" ? "bg-card shadow text-primary" : "text-muted-foreground"}`}><ListBullets size={20} weight="bold"/></button>
@@ -177,7 +186,7 @@ export default function CalendarPage() {
           <div className="space-y-5 lg:sticky lg:top-20">
             <section className="bg-card border border-border rounded-xl p-5">
               {day ? <DayDetail key={day.date} day={day} today={cal.today} onChanged={load} onOpenPhotos={(index) => openPhotos(day.date, index)}/>
-                : <div className="text-sm text-muted-foreground">Tap a day to see your hours. A camera mark opens that day's selfies.</div>}
+                : <div className="text-sm text-muted-foreground">{t("cal.tap")}</div>}
             </section>
             <MyCorrections items={regs}/>
           </div>

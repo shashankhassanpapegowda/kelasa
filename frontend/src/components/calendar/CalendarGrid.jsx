@@ -1,5 +1,6 @@
 import { Camera, Warning } from "@phosphor-icons/react";
 import { dayHasSelfies } from "./dayPhotos.mjs";
+import { useI18n } from "@/lib/i18n";
 
 export const STATUS = {
   present: { label: "Present", cell: "bg-[#E7F7EE] text-[#15803D]", dot: "bg-[#16A34A]" },
@@ -19,19 +20,23 @@ export const STATUS = {
 const LEGEND = ["present", "absent", "leave", "half_day", "weekly_off", "holiday", "late", "punch_error"];
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export const Legend = () => (
+export const Legend = () => {
+  const { t } = useI18n();
+  return (
   <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" data-testid="calendar-legend">
-    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full border-2 border-[#1D4ED8]"/>Today</span>
+    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full border-2 border-[#1D4ED8]"/>{t("cal.legendToday")}</span>
     {LEGEND.map(k => (
       <span key={k} className="inline-flex items-center gap-1.5">
         {STATUS[k].dot ? <span className={`w-2.5 h-2.5 rounded-full ${STATUS[k].dot}`}/> : <Warning size={13} weight="fill" className="text-[#EAB308]"/>}
-        {STATUS[k].label}
+        {t(`status.${k}`)}
       </span>
     ))}
   </div>
-);
+  );
+};
 
 export const CalendarGrid = ({ days, today, selected, onSelect }) => {
+  const { t } = useI18n();
   if (!days.length) return null;
   const lead = (new Date(`${days[0].date}T00:00:00`).getDay() + 6) % 7;
   return (
@@ -48,7 +53,7 @@ export const CalendarGrid = ({ days, today, selected, onSelect }) => {
           return (
             <button key={d.date} onClick={() => onSelect(d.date)} data-testid={`cal-day-${d.date}`} data-status={d.status}
               data-timing={d.timing ? (d.timing.off || !d.timing.working ? "off" : `${d.timing.start}-${d.timing.end}`) : ""}
-              title={d.timing ? (d.timing.off || !d.timing.working ? "Scheduled day off" : `Timing ${d.timing.start}–${d.timing.end}`) : undefined}
+              title={d.timing ? (d.timing.off || !d.timing.working ? t("day.timingOff") : t("day.timing", { start: d.timing.start, end: d.timing.end })) : undefined}
               className={`relative aspect-square sm:aspect-[5/4] rounded-md grid place-items-center text-base sm:text-lg font-semibold transition-transform hover:scale-[1.04] ${st.cell}
                 ${isToday ? "ring-2 ring-[#1D4ED8]" : ""} ${selected === d.date ? "outline outline-2 outline-offset-2 outline-foreground" : ""}`}>
               {Number(d.date.slice(8))}

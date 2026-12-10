@@ -7,6 +7,7 @@ import CelebrationsCard from "@/components/CelebrationsCard";
 import CelebrationBanner from "@/components/CelebrationBanner";
 import { fmtTime, fmtDuration, fmtAcc, accClass, fmtDay, today } from "@/lib/format";
 import AbsentToday from "@/components/AbsentToday";
+import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass } from "@phosphor-icons/react";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 
@@ -167,6 +168,7 @@ export default function OverviewTab() {
                     <div className="flex items-center gap-1.5">
                       <span>{fmtTime(r.check_in)}</span>
                       {r.late_by_minutes > 0 && <span className="text-[9px] uppercase bg-[#FF3B30]/15 text-[#FF3B30] px-1">+{r.late_by_minutes}m</span>}
+                      <OfflineSyncBadge record={r}/>
                     </div>
                     <div className={`text-[10px] ${accClass(r.check_in_accuracy)}`}>{fmtAcc(r.check_in_accuracy)}</div>
                     <div className="mt-1 flex items-center gap-1.5 flex-wrap">
