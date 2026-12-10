@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
+import DocumentVault from "@/components/DocumentVault";
 
 const inputCls = "w-full bg-background border border-border px-3 py-2 text-sm";
 const maxDate = new Date().toLocaleDateString("en-CA");
@@ -83,6 +84,7 @@ export default function ProfilePage() {
             <DatesSection p={p} onSaved={setP}/>
             <StatutorySection key={`${p.esi_not_applicable ? "na" : "esi"}-${p.epf_not_applicable ? "na" : "epf"}`} p={p} onSaved={setP}/>
             <BankSection p={p} reload={load}/>
+            <div className="lg:col-span-2"><DocumentVault/></div>
           </div>
         )}
       </main>

@@ -40,6 +40,7 @@ from work_timing import (
 )
 from staff_rules import (
     PAID_LEAVE_CODE, PAID_LEAVE_NAME, announcement_push_user_ids, select_announcements,
+    announcement_visible,
     classify_leave_days, correction_window_error, empty_span_message, leave_warning_dates,
     absent_people_for, project_month_summary,
     DIRECTORY_LIMIT, can_see_person, celebration_kinds_on, celebrations_for_viewer,
@@ -384,6 +385,13 @@ class AnnouncementIn(BaseModel):
     notify_phones: bool = True
     audience: Literal["all", "branches"] = "all"
     branches: List[str] = []
+
+class DocumentIn(BaseModel):
+    doc_type: Literal["aadhaar", "pan", "offer_letter", "certificate", "other"]
+    file_b64: str
+    filename: Optional[str] = None
+    label: Optional[str] = None
+    note: Optional[str] = None
 
 class DirectoryOptIn(BaseModel):
     directory_show_phone: Optional[bool] = None
@@ -1141,6 +1149,10 @@ async def ensure_indexes():
     await db.punch_receipts.create_index("client_punch_id", unique=True)
     await db.attendance.create_index("check_in_client_punch_id", unique=True, sparse=True)
     await db.attendance.create_index("check_out_client_punch_id", unique=True, sparse=True)
+    await db.employee_documents.create_index("document_id", unique=True)
+    await db.employee_documents.create_index([("user_id", 1), ("created_at", -1)])
+    await db.announcement_reads.create_index([("announcement_id", 1), ("user_id", 1)], unique=True)
+    await db.announcement_reads.create_index("user_id")
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
@@ -3389,12 +3401,142 @@ def _announcement_target(user: dict, payload: AnnouncementIn) -> tuple:
         return "branches", branches
     return "all", []
 
+NOTICE_STAFF_ROLES = ("employee", "sub_admin")
+
+def _notice_targets(notice: dict, staff: List[dict], scope) -> List[dict]:
+    """Active staff the notice is for. Pending invites and the author are not in the count.
+    `scope` is None for an admin. A sub-admin only sees people already in their team."""
+    targets = []
+    for person in staff:
+        if person.get("user_id") == notice.get("author_id"):
+            continue
+        if not announcement_visible(notice, person):
+            continue
+        if scope is not None and person["user_id"] not in scope:
+            continue
+        targets.append(person)
+    return targets
+
+async def _notice_staff() -> List[dict]:
+    return await db.users.find(
+        {"role": {"$in": list(NOTICE_STAFF_ROLES)}, "pending_invite": {"$ne": True}},
+        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "role": 1, "managed_sites": 1},
+    ).to_list(5000)
+
+async def announcement_progress(rows: List[dict], viewer: dict) -> dict:
+    if not rows or viewer.get("role") not in ("admin", "sub_admin"):
+        return {}
+    staff = await _notice_staff()
+    scope = await scoped_user_ids(viewer) if viewer.get("role") == "sub_admin" else None
+    ids = [row["announcement_id"] for row in rows if row.get("announcement_id")]
+    seen: dict = {}
+    if ids:
+        for rec in await db.announcement_reads.find(
+            {"announcement_id": {"$in": ids}}, {"_id": 0, "announcement_id": 1, "user_id": 1},
+        ).to_list(20000):
+            seen.setdefault(rec["announcement_id"], set()).add(rec["user_id"])
+    progress = {}
+    for row in rows:
+        targets = _notice_targets(row, staff, scope)
+        readers = seen.get(row.get("announcement_id"), set())
+        progress[row.get("announcement_id")] = {
+            "read": sum(1 for person in targets if person["user_id"] in readers),
+            "total": len(targets),
+        }
+    return progress
+
+async def attach_announcement_state(rows: List[dict], viewer: dict) -> List[dict]:
+    if not rows:
+        return []
+    ids = [row["announcement_id"] for row in rows if row.get("announcement_id")]
+    mine = {}
+    if ids:
+        for rec in await db.announcement_reads.find(
+            {"user_id": viewer["user_id"], "announcement_id": {"$in": ids}},
+            {"_id": 0, "announcement_id": 1, "read_at": 1},
+        ).to_list(len(ids)):
+            mine[rec["announcement_id"]] = rec.get("read_at")
+    progress = await announcement_progress(rows, viewer)
+    out = []
+    for row in rows:
+        read_at = mine.get(row.get("announcement_id"))
+        item = {**row, "read_at": read_at, "unread": not read_at}
+        stats = progress.get(row.get("announcement_id"))
+        if stats:
+            item["read_count"] = stats["read"]
+            item["target_count"] = stats["total"]
+        out.append(item)
+    return out
+
 @api_router.get("/announcements")
 async def list_announcements(user: dict = Depends(get_current_user), limit: int = 20):
     # Read every notice, then filter. A query that required `audience` would hide
     # pre-existing documents that have no audience field, including from an admin.
     docs = await db.announcements.find({}, {"_id": 0}).to_list(500)
-    return {"announcements": select_announcements(docs, user, limit)}
+    visible = select_announcements(docs, user, 100)
+    annotated = await attach_announcement_state(visible, user)
+    try:
+        cap = int(limit)
+    except (TypeError, ValueError):
+        cap = 20
+    cap = max(1, min(cap, 100))
+    return {
+        "announcements": annotated[:cap],
+        "unread_count": sum(1 for row in annotated if row.get("unread")),
+    }
+
+@api_router.post("/announcements/{announcement_id}/read")
+async def acknowledge_announcement(announcement_id: str, user: dict = Depends(get_current_user)):
+    """Idempotent. The first acknowledgement keeps its read_at."""
+    doc = await db.announcements.find_one({"announcement_id": announcement_id}, {"_id": 0})
+    if not doc or not announcement_visible(doc, user):
+        raise HTTPException(status_code=404, detail="Not found")
+    now = now_utc().isoformat()
+    try:
+        await db.announcement_reads.insert_one({
+            "announcement_id": announcement_id,
+            "user_id": user["user_id"],
+            "read_at": now,
+        })
+        read_at = now
+    except DuplicateKeyError:
+        existing = await db.announcement_reads.find_one(
+            {"announcement_id": announcement_id, "user_id": user["user_id"]},
+            {"_id": 0, "read_at": 1},
+        )
+        read_at = (existing or {}).get("read_at") or now
+    return {"ok": True, "announcement_id": announcement_id, "read_at": read_at}
+
+@api_router.get("/admin/announcements/{announcement_id}/receipts")
+async def announcement_receipts(announcement_id: str, user: dict = Depends(require_manager)):
+    doc = await db.announcements.find_one({"announcement_id": announcement_id}, {"_id": 0})
+    if not doc or not announcement_visible(doc, user):
+        raise HTTPException(status_code=404, detail="Not found")
+    staff = await _notice_staff()
+    scope = await scoped_user_ids(user) if user.get("role") == "sub_admin" else None
+    targets = _notice_targets(doc, staff, scope)
+    reads = {
+        rec["user_id"]: rec.get("read_at")
+        for rec in await db.announcement_reads.find(
+            {"announcement_id": announcement_id}, {"_id": 0, "user_id": 1, "read_at": 1},
+        ).to_list(5000)
+    }
+    read, unread = [], []
+    for person in targets:
+        row = {"user_id": person["user_id"], "name": person.get("name"), "site": person.get("site")}
+        if person["user_id"] in reads:
+            read.append({**row, "read_at": reads[person["user_id"]]})
+        else:
+            unread.append(row)
+    read.sort(key=lambda row: row.get("read_at") or "")
+    unread.sort(key=lambda row: (row.get("name") or "").lower())
+    return {
+        "announcement_id": announcement_id,
+        "read_count": len(read),
+        "target_count": len(targets),
+        "read": read,
+        "unread": unread,
+    }
 
 @api_router.post("/admin/announcements")
 async def add_announcement(payload: AnnouncementIn, user: dict = Depends(require_manager)):
@@ -4196,6 +4338,194 @@ async def admin_decide_bank(request_id: str, payload: BankDecision, user: dict =
     spawn_user_push(req["user_id"], {"title": f"Bank details {payload.status}", "body": body, "tag": request_id, "url": PUSH_URL["bank_decision"]})
     return {"ok": True}
 
+# ---------- Employee document vault ----------
+# Files live at gtg-attendance/documents/{user_id}/… so /api/files/… already
+# requires a session and, for anyone who is not the owner, an admin or an
+# in-scope sub-admin. Avatars stay world-readable to signed-in staff.
+KEY_DOCUMENT_TYPES = ("aadhaar", "pan", "offer_letter")
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+_DOCUMENT_FIELDS = (
+    "document_id", "user_id", "doc_type", "label", "note", "filename",
+    "content_type", "size_bytes", "path", "uploaded_by", "uploaded_by_name", "created_at",
+)
+
+def decode_document_b64(file_b64: str) -> bytes:
+    raw = (file_b64 or "").strip()
+    if raw.startswith("data:"):
+        raw = raw.split(",", 1)[-1]
+    raw = "".join(raw.split())
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=400, detail="Could not read that file") from None
+    if not data:
+        raise HTTPException(status_code=400, detail="Choose a file")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=400, detail="File is too large (max 10 MB)")
+    return data
+
+def sniff_document(data: bytes):
+    """(extension, content type). PDF, JPG, PNG or WebP, at most 10 MB."""
+    if not data:
+        raise HTTPException(status_code=400, detail="Choose a file")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=400, detail="File is too large (max 10 MB)")
+    if data.startswith(b"%PDF"):
+        return "pdf", "application/pdf"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg", "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png", "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp", "image/webp"
+    raise HTTPException(status_code=400, detail="Use a PDF, JPG, PNG or WebP file")
+
+def clean_doc_text(value: Optional[str], limit: int, field: str) -> Optional[str]:
+    text = (value or "").strip()
+    if not text:
+        return None
+    if len(text) > limit:
+        raise HTTPException(status_code=400, detail=f"{field} is too long")
+    return text
+
+def clean_filename(name: Optional[str], ext: str) -> str:
+    base = (name or "").replace("\\", "/").split("/")[-1].strip()
+    base = re.sub(r"[^\w.\- ()]", "", base, flags=re.UNICODE)[:80].strip(" .")
+    if not base:
+        return f"document.{ext}"
+    return base
+
+def public_document(doc: dict) -> dict:
+    return {key: doc.get(key) for key in _DOCUMENT_FIELDS}
+
+async def store_employee_document(actor: dict, owner_id: str, payload: DocumentIn) -> dict:
+    owner = await db.users.find_one({"user_id": owner_id}, {"_id": 0, "user_id": 1, "name": 1})
+    if not owner:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    data = decode_document_b64(payload.file_b64)
+    ext, ctype = sniff_document(data)
+    label = clean_doc_text(payload.label, 80, "Label")
+    note = clean_doc_text(payload.note, 300, "Note")
+    doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+    path = f"{APP_NAME}/documents/{owner_id}/{doc_id}.{ext}"
+    await asyncio.to_thread(put_object, path, data, ctype)
+    doc = {
+        "document_id": doc_id,
+        "user_id": owner_id,
+        "doc_type": payload.doc_type,
+        "label": label,
+        "note": note,
+        "filename": clean_filename(payload.filename, ext),
+        "content_type": ctype,
+        "size_bytes": len(data),
+        "path": path,
+        "uploaded_by": actor["user_id"],
+        "uploaded_by_name": actor.get("name"),
+        "created_at": now_utc().isoformat(),
+    }
+    await db.employee_documents.insert_one(dict(doc))
+    await log_activity(actor, "document_uploaded", owner.get("name") or owner_id, payload.doc_type)
+    return public_document(doc)
+
+async def list_employee_documents(owner_id: str) -> List[dict]:
+    rows = await db.employee_documents.find({"user_id": owner_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return [public_document(row) for row in rows]
+
+async def ensure_document_access(actor: dict, owner_id: str):
+    """Admin: anyone. Sub-admin: people already in their team scope. Everyone else: themselves only."""
+    if actor.get("user_id") == owner_id:
+        return
+    if actor.get("role") == "admin":
+        return
+    if actor.get("role") == "sub_admin":
+        await ensure_in_scope(actor, owner_id)
+        return
+    raise HTTPException(status_code=403, detail="Not allowed")
+
+@api_router.get("/profile/me/documents")
+async def my_documents(user: dict = Depends(get_current_user)):
+    return {"documents": await list_employee_documents(user["user_id"])}
+
+@api_router.post("/profile/me/documents")
+async def upload_my_document(payload: DocumentIn, user: dict = Depends(get_current_user)):
+    return {"ok": True, "document": await store_employee_document(user, user["user_id"], payload)}
+
+@api_router.get("/admin/employees/{user_id}/documents")
+async def admin_employee_documents(user_id: str, user: dict = Depends(require_manager)):
+    await ensure_document_access(user, user_id)
+    if not await db.users.find_one({"user_id": user_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return {"documents": await list_employee_documents(user_id)}
+
+@api_router.post("/admin/employees/{user_id}/documents")
+async def admin_upload_employee_document(user_id: str, payload: DocumentIn, user: dict = Depends(require_manager)):
+    await ensure_document_access(user, user_id)
+    return {"ok": True, "document": await store_employee_document(user, user_id, payload)}
+
+@api_router.delete("/admin/employees/{user_id}/documents/{document_id}")
+async def admin_delete_employee_document(user_id: str, document_id: str, user: dict = Depends(require_manager)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can delete a document")
+    doc = await db.employee_documents.find_one({"document_id": document_id, "user_id": user_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    await db.employee_documents.delete_one({"document_id": document_id})
+    if doc.get("path"):
+        scrub_object(doc["path"])
+    await log_activity(user, "document_deleted", user_id, doc.get("doc_type") or "")
+    return {"ok": True}
+
+@api_router.get("/admin/documents/missing")
+async def admin_missing_documents(branch: Optional[str] = None, user: dict = Depends(require_manager)):
+    """Who is still missing Aadhaar, PAN or an offer letter. Scoped the same way as the team list."""
+    ids = await scoped_user_ids(user)
+    people = await db.users.find(
+        {**user_filter(ids), "pending_invite": {"$ne": True}, "role": {"$in": ["employee", "sub_admin"]}},
+        {"_id": 0, "user_id": 1, "name": 1, "email": 1, "site": 1, "role": 1, "employee_code": 1},
+    ).to_list(5000)
+    branches = sorted({(p.get("site") or "Unassigned") for p in people}, key=lambda name: (name == "Unassigned", name.lower()))
+    if branch == "Unassigned":
+        chosen = [p for p in people if not p.get("site")]
+    elif branch:
+        chosen = [p for p in people if p.get("site") == branch]
+    else:
+        chosen = people
+    uids = [p["user_id"] for p in chosen]
+    found = []
+    if uids:
+        found = await db.employee_documents.find({"user_id": {"$in": uids}}, {"_id": 0}).sort("created_at", -1).to_list(20000)
+    by_user: dict = {}
+    for row in found:
+        by_user.setdefault(row["user_id"], []).append(public_document(row))
+    employees = []
+    by_type = {key: 0 for key in KEY_DOCUMENT_TYPES}
+    complete = 0
+    for person in chosen:
+        have = {row["doc_type"] for row in by_user.get(person["user_id"], [])}
+        missing = [key for key in KEY_DOCUMENT_TYPES if key not in have]
+        if not missing:
+            complete += 1
+            continue
+        for key in missing:
+            by_type[key] += 1
+        employees.append({
+            "user_id": person["user_id"],
+            "name": person.get("name"),
+            "email": person.get("email"),
+            "site": person.get("site") or "Unassigned",
+            "role": person.get("role"),
+            "employee_code": person.get("employee_code"),
+            "missing": missing,
+            "documents": by_user.get(person["user_id"], []),
+        })
+    employees.sort(key=lambda row: (row["site"] == "Unassigned", row["site"].lower(), (row.get("name") or "").lower()))
+    return {
+        "key_types": list(KEY_DOCUMENT_TYPES),
+        "branches": branches,
+        "summary": {"staff": len(chosen), "complete": complete, "missing_any": len(employees), "by_type": by_type},
+        "employees": employees,
+    }
+
 def _this_year_occurrence(d: ddate, year: int) -> ddate:
     return occurrence_in_year(d, year)
 
@@ -4678,6 +5008,190 @@ async def cron_missed_checkout_digest(request: Request):
     except DuplicateKeyError:
         return {"ok": True, "duplicate": True}
     _track(asyncio.create_task(run_missed_checkout_digest(day_key)))
+    return {"ok": True, "queued": day_key}
+
+# ---------- Morning admin digest ----------
+def _branch_key(site: Optional[str]) -> str:
+    return site or "Unassigned"
+
+def morning_digest_message(digest: dict, role: Optional[str]) -> tuple:
+    """Short push title and body. Branch lines stay in when there are only a few."""
+    day = ddate.fromisoformat(digest["date"])
+    title = f"Morning digest · {day.strftime('%a %d %b')}"
+    branches = digest.get("branches") or []
+    if branches and len(branches) <= 6:
+        body = "; ".join(
+            f"{row['branch']}: {row['checked_in']} in, {row['on_leave']} leave, {row['not_checked_in']} not in"
+            for row in branches
+        )
+    else:
+        totals = digest.get("totals") or {}
+        body = (
+            f"{totals.get('checked_in', 0)} checked in, {totals.get('on_leave', 0)} on leave, "
+            f"{totals.get('not_checked_in', 0)} not in yet"
+        )
+    late = digest.get("late") or []
+    if late:
+        body += ". Late: " + _name_list([f"{row['name']} {row['late_by_minutes']}m" for row in late], 3)
+    pending = digest.get("pending") or {}
+    bits = []
+    if pending.get("leave"):
+        bits.append(f"{pending['leave']} leave")
+    if pending.get("corrections"):
+        n = pending["corrections"]
+        bits.append(f"{n} correction" + ("s" if n != 1 else ""))
+    if role == "admin" and pending.get("bank"):
+        bits.append(f"{pending['bank']} bank")
+    if bits:
+        body += ". Pending: " + ", ".join(bits)
+    if not body.endswith("."):
+        body += "."
+    return title, body[:300]
+
+async def _late_minutes_for(user: dict, rec: dict, timing: DayTiming) -> Optional[int]:
+    """Work-timing grace when a schedule is saved; otherwise the existing shift grace."""
+    if not rec.get("check_in"):
+        return None
+    day = ddate.fromisoformat(rec.get("date") or user_local_today(user))
+    tz = user.get("timezone") or DEFAULT_TZ
+    if timing.uses_schedule:
+        return late_minutes(parse_iso(rec["check_in"]), day, timing, tz)
+    if user.get("shift_start"):
+        return compute_late_minutes(rec["check_in"], user)
+    return None
+
+async def build_morning_digest(actor: dict, day: str) -> dict:
+    """Branch attendance for one IST day, late arrivals, and approvals still waiting.
+    Admin: every branch. Sub-admin: the people their existing team scope already covers."""
+    ids = await scoped_user_ids(actor)
+    uf = user_filter(ids)
+    staff = await db.users.find(
+        {**uf, "role": "employee", "pending_invite": {"$ne": True}},
+        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1},
+    ).to_list(5000)
+    by_id = {person["user_id"]: person for person in staff}
+    staff_ids = list(by_id)
+    first: dict = {}
+    leave_ids = set()
+    if staff_ids:
+        for rec in await db.attendance.find(
+            {"user_id": {"$in": staff_ids}, "date": day},
+            {"_id": 0, "user_id": 1, "check_in": 1, "date": 1, "superseded_by": 1},
+        ).to_list(8000):
+            if rec.get("superseded_by") or not rec.get("check_in"):
+                continue
+            prev = first.get(rec["user_id"])
+            if prev is None or rec["check_in"] < prev["check_in"]:
+                first[rec["user_id"]] = rec
+        for req in await db.leave_requests.find(
+            {"user_id": {"$in": staff_ids}, "status": "approved", "start_date": {"$lte": day}, "end_date": {"$gte": day}},
+            {"_id": 0, "user_id": 1},
+        ).to_list(5000):
+            leave_ids.add(req["user_id"])
+    resolve = await load_resolution(by_id, [day])
+    day_d = ddate.fromisoformat(day)
+    late = []
+    for uid, rec in first.items():
+        person = by_id[uid]
+        minutes = await _late_minutes_for(person, rec, resolve(uid, day_d))
+        if minutes:
+            late.append({
+                "user_id": uid,
+                "name": person.get("name"),
+                "site": _branch_key(person.get("site")),
+                "late_by_minutes": minutes,
+                "check_in": rec["check_in"],
+            })
+    late.sort(key=lambda row: (-row["late_by_minutes"], (row.get("name") or "").lower()))
+    present = set(first)
+    groups: dict = {}
+    for person in staff:
+        branch = _branch_key(person.get("site"))
+        bucket = groups.setdefault(branch, {
+            "branch": branch, "checked_in": 0, "on_leave": 0, "not_checked_in": 0, "headcount": 0,
+        })
+        bucket["headcount"] += 1
+        if person["user_id"] in present:
+            bucket["checked_in"] += 1
+        elif person["user_id"] in leave_ids:
+            bucket["on_leave"] += 1
+        else:
+            bucket["not_checked_in"] += 1
+    branches = sorted(groups.values(), key=lambda row: (row["branch"] == "Unassigned", row["branch"].lower()))
+    totals = {key: sum(row[key] for row in branches) for key in ("checked_in", "on_leave", "not_checked_in", "headcount")}
+    pending_bank = await db.bank_change_requests.count_documents({"status": "pending"}) if actor.get("role") == "admin" else 0
+    return {
+        "date": day,
+        "branches": branches,
+        "totals": totals,
+        "late": late,
+        "pending": {
+            "leave": await db.leave_requests.count_documents({"status": "pending", **uf}),
+            "corrections": await db.regularizations.count_documents({"status": "pending", **uf}),
+            "bank": pending_bank,
+        },
+    }
+
+async def run_morning_digest(day_key: str):
+    subs = await db.push_subscriptions.find({}, {"_id": 0}).to_list(5000)
+    by_user: dict = {}
+    for sub in subs:
+        by_user.setdefault(sub["user_id"], []).append(sub)
+    managers = await db.users.find(
+        {"user_id": {"$in": list(by_user)}, "role": {"$in": ["admin", "sub_admin"]}},
+        {"_id": 0, "password_hash": 0, "face_descriptor": 0},
+    ).to_list(500)
+    sent = 0
+    for manager in managers:
+        digest = await build_morning_digest(manager, day_key)
+        title, body = morning_digest_message(digest, manager.get("role"))
+        sent += await push_to_subscriptions(by_user.get(manager["user_id"], []), {
+            "title": title,
+            "body": body,
+            "tag": f"morning-digest-{day_key}",
+            "url": "/admin#overview",
+        })
+    await db.cron_runs.update_one(
+        {"key": f"morning-digest-{day_key}"},
+        {"$set": {"status": "done", "sent": sent}},
+        upsert=True,
+    )
+
+@api_router.get("/admin/morning-digest")
+async def admin_morning_digest(date: Optional[str] = None, user: dict = Depends(require_manager)):
+    if date:
+        try:
+            ddate.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Use a YYYY-MM-DD date") from None
+        day = date
+    else:
+        day = datetime.now(ZoneInfo(DEFAULT_TZ)).date().isoformat()
+    return await build_morning_digest(user, day)
+
+@api_router.post("/cron/morning-digest")
+async def cron_morning_digest(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    if not _cron_authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        envelope = await request.json()
+    except ValueError:
+        envelope = None
+    if envelope is not None and not isinstance(envelope, dict):
+        raise HTTPException(status_code=400, detail="Invalid body")
+    run_id = request.headers.get("X-Webhook-Id") or (envelope or {}).get("run_id") or uuid.uuid4().hex
+    day_key = datetime.now(ZoneInfo(DEFAULT_TZ)).date().isoformat()
+    try:
+        await db.cron_runs.insert_one({
+            "key": f"morning-digest-{day_key}",
+            "run_id": run_id,
+            "status": "queued",
+            "created_at": now_utc().isoformat(),
+        })
+    except DuplicateKeyError:
+        return {"ok": True, "duplicate": True}
+    _track(asyncio.create_task(run_morning_digest(day_key)))
     return {"ok": True, "queued": day_key}
 
 # ---------- Employee calendar ----------

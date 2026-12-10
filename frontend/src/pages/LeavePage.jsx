@@ -22,6 +22,7 @@ export default function LeavePage() {
   const [requests, setRequests] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [notices, setNotices] = useState([]);
+  const [acking, setAcking] = useState(null);
   const [f, setF] = useState({ type_id: "", start_date: today(), end_date: today(), half_day: false, reason: "" });
   const [busy, setBusy] = useState(false);
   const [pushKey, setPushKey] = useState(0);
@@ -227,16 +228,39 @@ export default function LeavePage() {
               <div className="p-4 border-b border-border flex items-center gap-2">
                 <Megaphone size={16} weight="bold" className="text-primary"/>
                 <span className="label-overline">{t("leave.notices")}</span>
+                {notices.some(a => a.unread) && (
+                  <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid="notices-unread-badge">
+                    {t("notice.unreadCount", { count: notices.filter(a => a.unread).length })}
+                  </span>
+                )}
               </div>
-              <div className="divide-y divide-border max-h-[300px] overflow-y-auto" data-testid="employee-notices">
+              <div className="divide-y divide-border max-h-[420px] overflow-y-auto" data-testid="employee-notices">
                 {notices.map(a => (
-                  <div key={a.announcement_id} className="p-4">
-                    <div className="flex items-center gap-2">
+                  <div key={a.announcement_id} className="p-4" data-testid={`employee-notice-${a.announcement_id}`}>
+                    <div className="flex items-center gap-2 flex-wrap">
                       {a.pinned && <PushPin size={13} weight="fill" className="text-primary"/>}
                       <span className="text-sm font-medium">{a.title}</span>
+                      {a.unread && <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid={`notice-unread-${a.announcement_id}`}>{t("notice.unread")}</span>}
                     </div>
                     {a.body && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{a.body}</p>}
-                    <div className="text-[10px] font-mono text-muted-foreground mt-2">{a.author_name} · {new Date(a.created_at).toLocaleDateString()}</div>
+                    <div className="text-[10px] font-mono text-muted-foreground mt-2 flex items-center gap-2 flex-wrap">
+                      <span>{a.author_name} · {new Date(a.created_at).toLocaleDateString()}</span>
+                      {a.unread ? (
+                        <button type="button" disabled={acking === a.announcement_id} data-testid={`notice-ack-${a.announcement_id}`}
+                          className="underline text-foreground disabled:opacity-50"
+                          onClick={async () => {
+                            setAcking(a.announcement_id);
+                            try {
+                              const { data } = await api.post(`/announcements/${a.announcement_id}/read`);
+                              setNotices(prev => prev.map(n => n.announcement_id === a.announcement_id ? { ...n, unread: false, read_at: data.read_at } : n));
+                              toast.success(t("notice.acked"));
+                            } catch { toast.error(t("notice.ackFail")); }
+                            finally { setAcking(null); }
+                          }}>{acking === a.announcement_id ? t("notice.acking") : t("notice.ack")}</button>
+                      ) : (
+                        <span>{t("notice.acked")}</span>
+                      )}
+                    </div>
                   </div>
                 ))}
                 {notices.length === 0 && <div className="p-6 text-sm text-muted-foreground">{t("leave.noNotices")}</div>}

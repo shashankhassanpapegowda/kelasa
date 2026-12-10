@@ -354,8 +354,8 @@ class TestNotificationAndFaviconArt:
         assert opaque
         assert all(px[0] > 250 and px[1] > 250 and px[2] > 250 for px in opaque)
 
-    def test_favicon_is_transparent_and_apple_touch_uses_brand_blue(self):
-        for name in ("favicon-32.png", "favicon-48.png", "icon-192.png", "icon-512.png"):
+    def test_home_icons_are_white_and_favicons_stay_transparent(self):
+        for name in ("favicon-32.png", "favicon-48.png"):
             im = _png(PUBLIC / "icons" / name)
             assert im.mode == "RGBA"
             assert im.getpixel((0, 0))[3] == 0
@@ -370,28 +370,38 @@ class TestNotificationAndFaviconArt:
             assert bpp == 32
         assert sizes == {(16, 16), (32, 32), (48, 48)}
 
-        apple = _png(PUBLIC / "icons" / "apple-touch-icon.png")
-        assert apple.mode == "RGB" and apple.size == (180, 180)
-        assert apple.getpixel((0, 0)) == (0x00, 0x47, 0xFF)
-
-        for name, size in (("maskable-192.png", 192), ("maskable-512.png", 512)):
+        # Home-screen and maskable icons: dark crest on solid white, not royal blue.
+        # Maskable art sits inside an 18% safe zone; the others keep about 10% padding.
+        for name, size, pad in (
+            ("apple-touch-icon.png", 180, 0.10),
+            ("icon-192.png", 192, 0.10),
+            ("icon-512.png", 512, 0.10),
+            ("maskable-192.png", 192, 0.18),
+            ("maskable-512.png", 512, 0.18),
+        ):
             im = _png(PUBLIC / "icons" / name).convert("RGB")
             assert im.size == (size, size)
             assert im.getpixel((0, 0)) == (255, 255, 255)
-            margin = int(size * 0.10)
-            outside = 0
+            margin = int(size * pad)
+            outside = blue = dark = 0
             for y in range(size):
                 for x in range(size):
-                    if im.getpixel((x, y)) != (255, 255, 255):
-                        if x < margin or y < margin or x >= size - margin or y >= size - margin:
-                            outside += 1
-            assert outside == 0
+                    px = im.getpixel((x, y))
+                    if px[2] > 180 and px[0] < 40:
+                        blue += 1
+                    if px[0] < 80 and px[1] < 80 and px[2] < 80:
+                        dark += 1
+                    if px != (255, 255, 255) and (
+                        x < margin or y < margin or x >= size - margin or y >= size - margin
+                    ):
+                        outside += 1
+            assert blue == 0 and dark > 0 and outside == 0
 
         html = (PUBLIC / "index.html").read_text()
-        assert "favicon.ico?v=2" in html
-        assert "favicon-32.png?v=2" in html
-        assert "apple-touch-icon.png?v=2" in html
+        assert "favicon.ico?v=3" in html
+        assert "favicon-32.png?v=3" in html
+        assert "apple-touch-icon.png?v=3" in html
         manifest = json.loads((PUBLIC / "manifest.json").read_text())
         srcs = [icon["src"] for icon in manifest["icons"]]
-        assert all(src.endswith("?v=2") for src in srcs)
-        assert "/icons/maskable-512.png?v=2" in srcs
+        assert all(src.endswith("?v=3") for src in srcs)
+        assert "/icons/maskable-512.png?v=3" in srcs
