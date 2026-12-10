@@ -30,6 +30,7 @@ import json
 import asyncio
 from pywebpush import webpush, WebPushException
 import export_job
+import punch_photos
 import selfie_retention
 from fastapi.responses import FileResponse
 from attendance_calc import shift_minutes, compute_session, session_cap, day_status, DEFAULT_WEEKLY_OFF
@@ -115,11 +116,23 @@ def get_object(path: str):
     return data, content_type
 
 # ---------- Models ----------
+class FaceCheck(BaseModel):
+    """Face-check result that travels with a punch. The server decides if the JPEG is kept."""
+    match_score: Optional[float] = None
+    confidence: Optional[float] = None
+    liveness_passed: Optional[bool] = None
+    liveness: Optional[object] = None
+    low_light: bool = False
+    flagged: bool = False
+    needs_review: bool = False
+    reason: Optional[str] = None
+
 class CheckRequest(BaseModel):
     lat: float
     lng: float
     accuracy: Optional[float] = None
-    image_b64: str
+    image_b64: Optional[str] = None
+    face: Optional[FaceCheck] = None
     # Optional. Online punches omit these and behave exactly as before.
     client_punch_id: Optional[str] = None
     client_timestamp: Optional[str] = None
@@ -145,6 +158,7 @@ class BreakRequest(BaseModel):
     lng: Optional[float] = None
     accuracy: Optional[float] = None
     image_b64: Optional[str] = None
+    face: Optional[FaceCheck] = None
     client_punch_id: Optional[str] = None
     client_timestamp: Optional[str] = None
     offline_sync: bool = False
@@ -1512,11 +1526,29 @@ def require_selfie(image_b64: str, detail: Optional[str] = None):
     if len(raw) < 200:
         raise HTTPException(status_code=400, detail=detail or "Please take a selfie to check in or out.")
 
+def prepare_punch_photo(user_id: str, image_b64: Optional[str], kind: str, face, detail: Optional[str] = None):
+    """Store a JPEG only when the face check is missing or needs a person to look.
+
+    A clean verification returns no path and the audit fields (match, liveness,
+    verified). Enrolment photos are never written here.
+    """
+    decision = punch_photos.assess_face(face)
+    path = None
+    if decision["store_photo"]:
+        require_selfie(image_b64 or "", detail)
+        path = upload_face_image(user_id, image_b64, kind)
+    prefix = punch_photos.KIND_PREFIX[kind]
+    return path, punch_photos.verification_fields(prefix, decision)
+
 def require_break_proof(payload: BreakRequest):
-    """Selfie and coordinates are required. The branch geofence is not re-checked."""
+    """Coordinates are required. A selfie is required unless the face check is already clean.
+
+    The branch geofence is not re-checked.
+    """
     if payload.lat is None or payload.lng is None:
         raise HTTPException(status_code=400, detail="Precise location is required to start or end a break.")
-    require_selfie(payload.image_b64 or "", "Please take a selfie to start or end a break.")
+    if punch_photos.assess_face(payload.face)["store_photo"]:
+        require_selfie(payload.image_b64 or "", "Please take a selfie to start or end a break.")
 
 def break_cap_minutes(user: dict) -> int:
     raw = user.get("break_max_minutes")
@@ -1537,7 +1569,8 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
     replay = await replay_checkin(user, punch_id)
     if replay:
         return replay
-    require_selfie(payload.image_b64)
+    if punch_photos.assess_face(payload.face)["store_photo"]:
+        require_selfie(payload.image_b64)
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
@@ -1556,7 +1589,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         late_by = late_minutes(punched, ddate.fromisoformat(today), timing, user.get("timezone") or DEFAULT_TZ)
     else:
         late_by = compute_late_minutes(check_in_iso, user)
-    photo_path = upload_face_image(user["user_id"], payload.image_b64, "checkin")
+    photo_path, photo_meta = prepare_punch_photo(user["user_id"], payload.image_b64, "checkin", payload.face)
     record_id = f"att_{uuid.uuid4().hex[:12]}"
     doc = {
         "record_id": record_id,
@@ -1567,6 +1600,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         "check_in_lng": payload.lng,
         "check_in_accuracy": payload.accuracy,
         "check_in_photo_path": photo_path,
+        **photo_meta,
         "check_in_branch": branch,
         "check_out": None,
         "status": "on_duty",
@@ -1610,7 +1644,8 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
     replay = await replay_checkout(user, punch_id)
     if replay:
         return replay
-    require_selfie(payload.image_b64)
+    if punch_photos.assess_face(payload.face)["store_photo"]:
+        require_selfie(payload.image_b64)
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
@@ -1627,7 +1662,7 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         raise HTTPException(status_code=400, detail="Punch time is before check-in")
     branch = await enforce_geofence(user, payload.lat, payload.lng, payload.accuracy, "out")
 
-    photo_path = upload_face_image(user["user_id"], payload.image_b64, "checkout")
+    photo_path, photo_meta = prepare_punch_photo(user["user_id"], payload.image_b64, "checkout", payload.face)
     out_dt = punched
     tz_name = user.get("timezone") or DEFAULT_TZ
     day = ddate.fromisoformat(active["date"]) if active.get("date") else user_local_now(user).date()
@@ -1649,6 +1684,7 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         "check_out_lng": payload.lng,
         "check_out_accuracy": payload.accuracy,
         "check_out_photo_path": photo_path,
+        **photo_meta,
         "check_out_branch": branch,
         "status": "off_duty",
         "duration_minutes": total_minutes,
@@ -1756,7 +1792,10 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         raise HTTPException(status_code=400, detail="Punch time is before check-in")
     synced_at = now_utc().isoformat()
 
-    photo_path = upload_face_image(user["user_id"], payload.image_b64, "break_start")
+    photo_path, photo_meta = prepare_punch_photo(
+        user["user_id"], payload.image_b64, "break_start", payload.face,
+        "Please take a selfie to start or end a break.",
+    )
     break_id = f"brk_{uuid.uuid4().hex[:10]}"
     brk = {
         "break_id": break_id,
@@ -1767,6 +1806,7 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         "start_lng": payload.lng,
         "start_accuracy": payload.accuracy,
         "start_photo_path": photo_path,
+        **photo_meta,
         "end_lat": None,
         "end_lng": None,
         "end_accuracy": None,
@@ -1829,7 +1869,10 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
-    photo_path = upload_face_image(user["user_id"], payload.image_b64, "break_end")
+    photo_path, photo_meta = prepare_punch_photo(
+        user["user_id"], payload.image_b64, "break_end", payload.face,
+        "Please take a selfie to start or end a break.",
+    )
     start_dt = parse_iso(breaks[last]["start"])
     if punched < start_dt:
         raise HTTPException(status_code=400, detail="Punch time is before the break started")
@@ -1841,6 +1884,7 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     breaks[last]["end_lng"] = payload.lng
     breaks[last]["end_accuracy"] = payload.accuracy
     breaks[last]["end_photo_path"] = photo_path
+    breaks[last].update(photo_meta)
     breaks[last]["duration_minutes"] = mins
     if punch_id:
         breaks[last]["end_client_punch_id"] = punch_id
@@ -2512,6 +2556,22 @@ def break_photo_fields(breaks) -> list:
             "start_photo_purged": bool(brk.get("start_photo_purged")),
             "end_photo_purged": bool(brk.get("end_photo_purged")),
             "closed_without_selfie": bool(brk.get("closed_without_selfie")),
+            "start_face_verified": brk.get("start_face_verified"),
+            "end_face_verified": brk.get("end_face_verified"),
+            "start_face_match_score": brk.get("start_face_match_score"),
+            "end_face_match_score": brk.get("end_face_match_score"),
+            "start_face_confidence": brk.get("start_face_confidence"),
+            "end_face_confidence": brk.get("end_face_confidence"),
+            "start_face_distance": brk.get("start_face_distance"),
+            "end_face_distance": brk.get("end_face_distance"),
+            "start_liveness": brk.get("start_liveness"),
+            "end_liveness": brk.get("end_liveness"),
+            "start_low_light": brk.get("start_low_light"),
+            "end_low_light": brk.get("end_low_light"),
+            "start_face_review": brk.get("start_face_review"),
+            "end_face_review": brk.get("end_face_review"),
+            "start_face_review_reason": brk.get("start_face_review_reason"),
+            "end_face_review_reason": brk.get("end_face_review_reason"),
         })
     return rows
 
@@ -2549,7 +2609,10 @@ async def admin_face_checks(user: dict = Depends(require_manager), flagged: bool
             "check_in_face_distance", "check_out_face_distance", "check_in_face_review", "check_out_face_review",
             "check_in_face_review_reason", "check_out_face_review_reason", "check_in_face_review_status",
             "check_out_face_review_status", "check_in_liveness", "check_out_liveness", "check_in_low_light",
-            "check_out_low_light", "check_in_lat", "check_in_lng", "check_out_lat", "check_out_lng",
+            "check_out_low_light", "check_in_face_verified", "check_out_face_verified",
+            "check_in_face_match_score", "check_out_face_match_score",
+            "check_in_face_confidence", "check_out_face_confidence",
+            "check_in_lat", "check_in_lng", "check_out_lat", "check_out_lng",
             "check_in_accuracy", "check_out_accuracy", "photos_purged_at", "check_in_face_review_note",
             "check_out_face_review_note", "check_in_face_reviewed_at", "check_out_face_reviewed_at")},
             "check_in_face_reviewed_by": reviewers.get(r.get("check_in_face_reviewed_by")),
@@ -5206,6 +5269,13 @@ SESSION_KEYS = ("record_id", "check_in", "check_out", "net_work_minutes", "durat
                 "breaks", "late_by_minutes", "early_by_minutes", "auto_closed", "auto_close_reason", "over_cap", "over_break", "regularized",
                 "check_in_branch", "check_out_branch", "status",
                 "check_in_photo_path", "check_out_photo_path", "photos_purged_at",
+                "check_in_face_verified", "check_out_face_verified",
+                "check_in_face_match_score", "check_out_face_match_score",
+                "check_in_face_confidence", "check_out_face_confidence",
+                "check_in_face_distance", "check_out_face_distance",
+                "check_in_liveness", "check_out_liveness",
+                "check_in_low_light", "check_out_low_light",
+                "check_in_face_review", "check_out_face_review",
                 "check_in_lat", "check_in_lng", "check_in_accuracy",
                 "check_out_lat", "check_out_lng", "check_out_accuracy",
                 "offline_synced", "synced_at", "client_timestamp",

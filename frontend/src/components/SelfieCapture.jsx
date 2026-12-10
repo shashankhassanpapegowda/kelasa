@@ -91,7 +91,7 @@ export default function SelfieCapture({ open, title, subtitle, cta = "Confirm", 
               </>
             )}
           </div>
-          <p className="mt-3 text-[11px] text-muted-foreground">Your selfie is kept for this calendar month and the previous one, then deleted.</p>
+          <p className="mt-3 text-[11px] text-muted-foreground">{t("selfie.kept")}</p>
         </div>
       </div>
     </div>

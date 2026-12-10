@@ -94,6 +94,81 @@ test("missing coordinates do not become 0, 0", () => {
   assert.equal(formatShotPlace({ branch: "HQ" }), "HQ");
 });
 
+test("a clean face check has a badge and no camera, a stored photo still does", () => {
+  const clean = {
+    sessions: [{
+      record_id: "att_clean",
+      check_in: "2026-11-27T04:00:00+00:00",
+      check_out: "2026-11-27T12:00:00+00:00",
+      check_in_face_verified: true,
+      check_in_face_confidence: 0.93,
+      check_in_face_match_score: 0.22,
+      check_in_liveness: "passed",
+      check_out_face_verified: true,
+      check_out_liveness: "passed",
+      check_out_face_match_score: 0.2,
+      breaks: [{
+        break_id: "b",
+        start: "2026-11-27T06:00:00+00:00",
+        end: "2026-11-27T06:20:00+00:00",
+        start_face_verified: true,
+        start_liveness: "passed",
+        start_face_confidence: 0.91,
+        end_face_verified: true,
+        end_liveness: "passed",
+      }],
+    }],
+  };
+  const shots = dayPhotoShots(clean);
+  assert.equal(shots[0].path, null);
+  assert.equal(shots[0].faceVerified, true);
+  assert.equal(shots[0].note, "");
+  assert.notEqual(shots[0].note, "No photo");
+  assert.equal(shots[0].matchPercent, 93);
+  assert.equal(shots[0].live, true);
+  assert.equal(shots[1].faceVerified, true);
+  assert.equal(shots[1].matchPercent, 91);
+  assert.equal(shots[3].faceVerified, true);
+  assert.equal(shots[3].matchPercent, 80);
+  assert.equal(dayHasSelfies(clean), false);
+
+  const flagged = {
+    sessions: [{
+      record_id: "att_flag",
+      check_in: "2026-11-27T04:00:00+00:00",
+      check_out: "2026-11-27T12:00:00+00:00",
+      check_in_photo_path: "gtg-attendance/checkin/emp/flag.jpg",
+      check_in_face_verified: false,
+      check_in_face_review: true,
+      check_in_liveness: "failed",
+    }],
+  };
+  const flaggedShots = dayPhotoShots(flagged);
+  assert.equal(flaggedShots[0].path, "gtg-attendance/checkin/emp/flag.jpg");
+  assert.equal(flaggedShots[0].faceVerified, false);
+  assert.equal(dayHasSelfies(flagged), true);
+  assert.equal(dayHasSelfies({
+    sessions: [{ record_id: "brk", check_in: "t", breaks: [{ break_id: "b", start: "t", end: "t" }] }],
+  }), false);
+});
+
+test("a purged frame still opens, even next to a face-verified punch", () => {
+  const day = {
+    sessions: [{
+      record_id: "att_mix",
+      check_in: "2026-09-01T04:00:00+00:00",
+      check_out: "2026-09-01T12:00:00+00:00",
+      photos_purged_at: "2026-12-01T00:00:00+00:00",
+      check_in_face_verified: true,
+      check_in_liveness: "passed",
+    }],
+  };
+  const shots = dayPhotoShots(day);
+  assert.equal(shots[0].note, PURGED);
+  assert.equal(shots[0].faceVerified, false);
+  assert.equal(dayHasSelfies(day), true);
+});
+
 test("the calendar does not paint selfie photos under the grid", () => {
   const detail = read("DayDetail.jsx");
   const page = read("../../pages/CalendarPage.jsx");
@@ -111,6 +186,10 @@ test("the calendar does not paint selfie photos under the grid", () => {
   assert.match(lightbox, /day-photo-lightbox-close/);
   assert.match(lightbox, /AuthPhoto/);
   assert.match(grid, /cal-photo-/);
+  assert.match(detail, /FaceVerifiedBadge/);
+  assert.match(detail, /day-face-/);
+  assert.match(lightbox, /day-photo-verified/);
+  assert.match(lightbox, /faceVerified/);
   const auth = read("../AuthPhoto.jsx");
   assert.match(auth, /\/files\//);
 });

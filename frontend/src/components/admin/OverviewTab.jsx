@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import AuthPhoto from "@/components/AuthPhoto";
+import { PunchProof } from "@/components/FaceVerified";
+import { faceProof } from "@/lib/punchPhoto.mjs";
 import PhotoModal from "@/components/admin/PhotoModal";
 import CelebrationsCard from "@/components/CelebrationsCard";
 import CelebrationBanner from "@/components/CelebrationBanner";
@@ -184,20 +185,14 @@ export default function OverviewTab() {
                     )}
                   </td>
                   <td className="p-3">
-                    <div className="flex items-center gap-1.5">
-                      {r.check_in_photo_path && (
-                        <button onClick={() => setPhotoModal({ path: r.check_in_photo_path, label: "Check-In", record: r, kind: "in" })}
-                          className="border border-border hover:border-primary" data-testid={`photo-in-${r.record_id}`}>
-                          <AuthPhoto path={r.check_in_photo_path} className="w-9 h-9 object-cover" fallback={<div className="w-9 h-9 bg-secondary"/>}/>
-                        </button>
-                      )}
-                      {r.check_out_photo_path && (
-                        <button onClick={() => setPhotoModal({ path: r.check_out_photo_path, label: "Check-Out", record: r, kind: "out" })}
-                          className="border border-border hover:border-primary" data-testid={`photo-out-${r.record_id}`}>
-                          <AuthPhoto path={r.check_out_photo_path} className="w-9 h-9 object-cover" fallback={<div className="w-9 h-9 bg-secondary"/>}/>
-                        </button>
-                      )}
-                      {!r.check_in_photo_path && !r.check_out_photo_path && <span className="text-xs text-muted-foreground">—</span>}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <PunchProof record={r} prefix="check_in" className="w-9 h-9 object-cover" testId={`photo-in-${r.record_id}`}
+                        onOpen={(path) => setPhotoModal({ path, label: "Check-In", record: r, kind: "in" })}/>
+                      <PunchProof record={r} prefix="check_out" className="w-9 h-9 object-cover" testId={`photo-out-${r.record_id}`}
+                        onOpen={(path) => setPhotoModal({ path, label: "Check-Out", record: r, kind: "out" })}/>
+                      {!faceProof(r, "check_in").path && !faceProof(r, "check_out").path
+                        && !faceProof(r, "check_in").verified && !faceProof(r, "check_out").verified
+                        && <span className="text-xs text-muted-foreground">—</span>}
                     </div>
                   </td>
                   <td className="p-3 font-mono text-right">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</td>
