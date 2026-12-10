@@ -3,9 +3,11 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
-import { registerServiceWorker } from "@/lib/push";
+import { startBuildUpdateWatcher } from "@/lib/buildVersion.mjs";
+import { registerServiceWorker, updateServiceWorker } from "@/lib/push";
 
 registerServiceWorker();
+startBuildUpdateWatcher({ updateServiceWorker });
 
 const queryClient = new QueryClient({
   defaultOptions: {

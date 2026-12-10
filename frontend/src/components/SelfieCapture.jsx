@@ -24,7 +24,10 @@ export default function SelfieCapture({ open, title, subtitle, cta = "Confirm", 
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    const root = document.documentElement;
+    root.dataset.kelasaCapture = "1";
+    window.dispatchEvent(new CustomEvent("kelasa-capture", { detail: { active: true } }));
     let cancelled = false;
     setShot(null); setError(null); setReady(false);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
@@ -39,6 +42,8 @@ export default function SelfieCapture({ open, title, subtitle, cta = "Confirm", 
         : t("selfie.fail")));
     return () => {
       cancelled = true;
+      delete root.dataset.kelasaCapture;
+      window.dispatchEvent(new CustomEvent("kelasa-capture", { detail: { active: false } }));
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
       streamRef.current = null;
     };
