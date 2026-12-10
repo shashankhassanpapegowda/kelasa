@@ -2,8 +2,9 @@
 
 A stored face_enrolled flag is not enough. Profile and auth responses report
 face_enrolled only for a valid 512-d vector, so people who enrolled on the old
-system are asked to take a new photo. A real 512-d embedding is checked on
-every punch, and a clean match does not keep the JPEG.
+system are asked to take a new photo. While recognition is on, that legacy
+vector cannot check in. A real 512-d embedding is checked on every punch, and
+a clean match does not keep the JPEG.
 """
 import asyncio
 import copy
@@ -17,6 +18,7 @@ os.environ.setdefault("VAPID_PRIVATE_KEY", "test-private")
 os.environ.setdefault("VAPID_SUBJECT", "mailto:test@example.com")
 
 import pytest
+from fastapi import HTTPException
 
 import face_engine
 import punch_photos
@@ -166,18 +168,17 @@ class TestPunchesUseInsightFace:
         monkeypatch.setattr(server, "resolve_alerts", quiet)
         return db
 
-    def test_legacy_checkin_does_not_run_insightface(self, tmp_path, monkeypatch, eyes):
+    def test_legacy_checkin_is_rejected_before_insightface(self, tmp_path, monkeypatch, eyes):
         db = self._wire(monkeypatch, tmp_path)
         user = _person()
-        result = asyncio.run(server.check_in(server.CheckRequest(
-            lat=12.97, lng=77.59, accuracy=8, image_b64=TINY_JPEG_B64,
-        ), user))
-        assert result["ok"] is True
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(server.check_in(server.CheckRequest(
+                lat=12.97, lng=77.59, accuracy=8, image_b64=TINY_JPEG_B64,
+            ), user))
+        assert exc.value.status_code == 400
+        assert exc.value.detail == server.CHECKIN_ENROLLMENT_REQUIRED
         assert eyes.calls == 0
-        rec = db.attendance.docs[0]
-        assert rec["check_in_photo_path"].endswith(".jpg")
-        assert "check_in_face_verified" not in rec
-        assert (tmp_path / rec["check_in_photo_path"]).is_file()
+        assert db.attendance.docs == []
 
     def test_clean_512_match_on_every_punch_skips_the_jpeg(self, tmp_path, monkeypatch, eyes):
         db = self._wire(monkeypatch, tmp_path)

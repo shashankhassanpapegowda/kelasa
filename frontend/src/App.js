@@ -14,7 +14,7 @@ import DirectoryPage from "@/pages/DirectoryPage";
 import ChangePassword from "@/pages/ChangePassword";
 import ResetPassword from "@/pages/ResetPassword";
 import SalaryPage from "@/pages/SalaryPage";
-import PushPromptBanner from "@/components/PushPromptBanner";
+import SetupGate from "@/components/RequiredSetup";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { OfflinePunchProvider } from "@/lib/offlinePunch";
 
@@ -36,7 +36,8 @@ function ProtectedRoute({ children, managerOnly = false, allowPasswordChange = f
   if (!user) return <Navigate to="/" replace/>;
   if (user.must_change_password && !allowPasswordChange) return <Navigate to="/change-password" replace/>;
   if (managerOnly && !isManager(user)) return <Navigate to="/dashboard" replace/>;
-  return children;
+  if (allowPasswordChange) return children;
+  return <SetupGate>{children}</SetupGate>;
 }
 
 function RootRedirect() {
@@ -84,7 +85,6 @@ export default function App() {
         <BrowserRouter>
           <AuthProvider>
             <OfflinePunchProvider>
-              <PushPromptBanner/>
               <AppRouter/>
               <Toaster position="bottom-right" richColors/>
             </OfflinePunchProvider>
