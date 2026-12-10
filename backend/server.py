@@ -1623,6 +1623,24 @@ def break_cap_crossed(previous: int, total: int, cap: int, already_notified: boo
     """True only the first time the session total moves from within the cap to over it."""
     return (not already_notified) and previous <= cap < total
 
+CHECKIN_ENROLLMENT_REQUIRED = (
+    "Face enrollment is required before punching in. Please enroll your face first."
+)
+
+def require_checkin_enrollment(user: dict) -> None:
+    """Block a new check-in when InsightFace is on and this person has no 512-d embedding.
+
+    A legacy 128-d vector does not count. Checkout and ending a break stay open
+    so a shift that is already running can still close. When recognition is
+    switched off, or the model failed to load, check-in keeps the selfie fallback.
+    """
+    if not face_engine.enabled():
+        return
+    if face_engine.current_verifier() is None:
+        return
+    if punch_photos.insightface_embedding(user.get("face_descriptor")) is None:
+        raise HTTPException(status_code=400, detail=CHECKIN_ENROLLMENT_REQUIRED)
+
 @api_router.post("/attendance/checkin")
 async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)):
     punch_id = normalize_punch_id(payload.client_punch_id)
@@ -1639,6 +1657,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
     )
     if active:
         raise HTTPException(status_code=400, detail="Already checked in")
+    require_checkin_enrollment(user)
     branch = await enforce_geofence(user, payload.lat, payload.lng, payload.accuracy, "in")
 
     today = punch_local_date(user, punched)
@@ -4357,7 +4376,11 @@ class FaceEnrollIn(BaseModel):
 
 @api_router.post("/profile/me/face-enroll")
 async def enroll_my_face(payload: FaceEnrollIn, user: dict = Depends(get_current_user)):
-    """Save one enrolment photo and its 512-d embedding. Punches stay open if this was never done."""
+    """Save one enrolment photo and its 512-d embedding.
+
+    Check-in is refused while recognition is on and this embedding is missing.
+    Checkout and ending a break stay available so an open shift can still close.
+    """
     verifier = face_engine.current_verifier()
     if not face_engine.enabled() or verifier is None:
         raise HTTPException(status_code=503, detail="Face recognition is not available right now.")
