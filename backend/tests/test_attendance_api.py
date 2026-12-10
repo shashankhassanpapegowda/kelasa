@@ -18,12 +18,14 @@ class TestSmokeAndAuth:
         r = anon_client.get(f"{base_url}/api/face/status")
         assert r.status_code == 401
 
-    def test_auth_me_admin_has_face_enrolled_but_no_descriptor(self, admin_client, base_url):
+    def test_auth_me_legacy_128_is_not_insightface_enrolled(self, admin_client, base_url):
         r = admin_client.get(f"{base_url}/api/auth/me")
         assert r.status_code == 200
         data = r.json()
         assert data["role"] == "admin"
-        assert data["face_enrolled"] is True
+        # The seeded admin still has face_enrolled true and a 128-d vector in Mongo.
+        assert data["face_enrolled"] is False
+        assert data["face_needs_reenroll"] is True
         assert "face_descriptor" not in data, "descriptor must never be returned"
         assert "_id" not in data
 

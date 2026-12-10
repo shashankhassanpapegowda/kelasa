@@ -81,7 +81,11 @@ export default function ProfilePage() {
         {!p ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : (
           <div className="mt-8 grid lg:grid-cols-2 gap-6 items-start">
             <AvatarSection p={p} onChange={(path) => { setP({ ...p, avatar_path: path }); setUser({ ...user, avatar_path: path }); }}/>
-            <FaceEnrollSection p={p} onEnrolled={(path) => { setP({ ...p, face_enrolled: true, face_photo_path: path }); setUser({ ...user, face_enrolled: true, face_photo_path: path }); }}/>
+            <FaceEnrollSection p={p} onEnrolled={(path) => {
+              const next = { face_enrolled: true, face_needs_reenroll: false, face_photo_path: path };
+              setP({ ...p, ...next });
+              setUser({ ...user, ...next });
+            }}/>
             <DirectorySection p={p} onSaved={setP}/>
             <DatesSection p={p} onSaved={setP}/>
             <StatutorySection key={`${p.esi_not_applicable ? "na" : "esi"}-${p.epf_not_applicable ? "na" : "epf"}`} p={p} onSaved={setP}/>

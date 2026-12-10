@@ -199,6 +199,17 @@ def _as_embedding(value):
     return [x / norm for x in vec]
 
 
+def insightface_embedding(value):
+    """Normalised 512-d InsightFace embedding, or None.
+
+    A missing value, a legacy 128-d list, non-numeric data, or a zero vector
+    is not an enrolment. Punch checks and profile responses must use this
+    rather than the stored ``face_enrolled`` flag: that flag is still true
+    for people who enrolled before buffalo_sc.
+    """
+    return _as_embedding(value)
+
+
 def cosine_similarity(left, right) -> Optional[float]:
     a, b = _as_embedding(left), _as_embedding(right)
     if a is None or b is None:
