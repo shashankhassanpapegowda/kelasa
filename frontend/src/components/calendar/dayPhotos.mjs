@@ -1,5 +1,7 @@
 /** Slides for the employee calendar lightbox. Plain data, no markup. */
 
+import { livenessPassed, matchPercent, readFace } from "../../lib/punchPhoto.mjs";
+
 export const PURGED = "Photo deleted after retention period";
 
 const finite = (value) => value != null && value !== "" && Number.isFinite(Number(value));
@@ -18,16 +20,26 @@ const resumeNote = (b) => {
   return "No resume selfie";
 };
 
-const slide = ({ id, kind, label, time, path, purged, note, place }) => ({
-  id,
-  kind,
-  label,
-  time: time || null,
-  path: path || null,
-  purged: !!purged,
-  note: purged ? PURGED : (note || "No photo"),
-  place,
-});
+const slide = ({ id, kind, label, time, path, purged, note, place, face }) => {
+  const stored = path || null;
+  const faceVerified = !!(face && face.verified && !stored && !purged);
+  return {
+    id,
+    kind,
+    label,
+    time: time || null,
+    path: stored,
+    purged: !!purged,
+    faceVerified,
+    matchPercent: faceVerified ? matchPercent(face) : null,
+    liveness: faceVerified ? (face.liveness || null) : null,
+    live: faceVerified ? livenessPassed(face.liveness) : false,
+    note: purged ? PURGED : (faceVerified ? "" : (note || "No photo")),
+    place,
+  };
+};
+
+const punchFace = (session, prefix) => readFace(session, prefix);
 
 export function dayPhotoShots(day) {
   const shots = [];
@@ -40,6 +52,7 @@ export function dayPhotoShots(day) {
       time: s.check_in,
       path: s.check_in_photo_path,
       purged: !!s.photos_purged_at && !s.check_in_photo_path,
+      face: punchFace(s, "check_in"),
       place: formatShotPlace({
         branch: s.check_in_branch, lat: s.check_in_lat, lng: s.check_in_lng, accuracy: s.check_in_accuracy,
       }),
@@ -53,6 +66,7 @@ export function dayPhotoShots(day) {
         time: b.start,
         path: b.start_photo_path,
         purged: !!b.start_photo_purged,
+        face: punchFace(b, "start"),
         place: formatShotPlace({ lat: b.start_lat, lng: b.start_lng, accuracy: b.start_accuracy }),
       }));
       shots.push(slide({
@@ -63,6 +77,7 @@ export function dayPhotoShots(day) {
         path: b.end_photo_path,
         purged: !!b.end_photo_purged,
         note: resumeNote(b),
+        face: punchFace(b, "end"),
         place: formatShotPlace({ lat: b.end_lat, lng: b.end_lng, accuracy: b.end_accuracy }),
       }));
     });
@@ -74,6 +89,7 @@ export function dayPhotoShots(day) {
       path: s.check_out_photo_path,
       purged: !!s.photos_purged_at && !s.check_out_photo_path && !!s.check_out,
       note: s.check_out ? "No photo" : "Not checked out",
+      face: punchFace(s, "check_out"),
       place: formatShotPlace({
         branch: s.check_out_branch, lat: s.check_out_lat, lng: s.check_out_lng, accuracy: s.check_out_accuracy,
       }),
@@ -82,7 +98,7 @@ export function dayPhotoShots(day) {
   return shots.map((s, index) => ({ ...s, index }));
 }
 
-/** True when the day has a selfie, a purged frame, or a break worth opening. */
+/** True only when a stored photo or a purged photo frame is worth opening. A clean face check has no camera. */
 export function dayHasSelfies(day) {
-  return dayPhotoShots(day).some((s) => s.path || s.purged || s.kind === "break_start" || s.kind === "break_resume");
+  return dayPhotoShots(day).some((s) => s.path || s.purged);
 }

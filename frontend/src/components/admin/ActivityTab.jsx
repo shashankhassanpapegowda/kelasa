@@ -51,6 +51,7 @@ const VERB = {
   payslip_query: "{t} raised a payslip query",
   payslip_query_replied: "Replied to a payslip query from {t}",
   holiday_added: "Added holiday {t}",
+  face_enroll: "Enrolled the face of {t}",
   face_reset: "Reset the face enrolment of {t}",
   face_blocked: "Blocked a check-in by {t} — the face looked like another employee",
   face_enroll_blocked: "Blocked a face enrolment by {t} — already enrolled for another employee",

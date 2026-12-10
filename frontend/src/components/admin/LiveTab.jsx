@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import LiveMap from "@/components/LiveMap";
 import MapView from "@/components/MapView";
 import AuthPhoto from "@/components/AuthPhoto";
+import { PunchProof } from "@/components/FaceVerified";
 import PhotoModal from "@/components/admin/PhotoModal";
 import { fmtTime, fmtDuration, fmtAgo, fmtAcc, accClass, today } from "@/lib/format";
 import { Broadcast, GpsFix, MapPin, Path as PathIcon } from "@phosphor-icons/react";
@@ -148,17 +149,11 @@ export default function LiveTab() {
               )}
               {(empRoute.attendance || []).map(r => (
                 <div key={r.record_id} className="p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    {r.check_in_photo_path && (
-                      <button onClick={() => setPhotoModal({ path: r.check_in_photo_path, label: "Check-In", record: { ...r, name: selectedEmp?.name }, kind: "in" })}>
-                        <AuthPhoto path={r.check_in_photo_path} className="w-10 h-10 object-cover border border-border" fallback={<div className="w-10 h-10 bg-secondary"/>}/>
-                      </button>
-                    )}
-                    {r.check_out_photo_path && (
-                      <button onClick={() => setPhotoModal({ path: r.check_out_photo_path, label: "Check-Out", record: { ...r, name: selectedEmp?.name }, kind: "out" })}>
-                        <AuthPhoto path={r.check_out_photo_path} className="w-10 h-10 object-cover border border-border" fallback={<div className="w-10 h-10 bg-secondary"/>}/>
-                      </button>
-                    )}
+                  <div className="flex items-center gap-2 mb-2 flex-wrap">
+                    <PunchProof record={{ ...r, name: selectedEmp?.name }} prefix="check_in" className="w-10 h-10 object-cover"
+                      onOpen={(path) => setPhotoModal({ path, label: "Check-In", record: { ...r, name: selectedEmp?.name }, kind: "in" })}/>
+                    <PunchProof record={{ ...r, name: selectedEmp?.name }} prefix="check_out" className="w-10 h-10 object-cover"
+                      onOpen={(path) => setPhotoModal({ path, label: "Check-Out", record: { ...r, name: selectedEmp?.name }, kind: "out" })}/>
                   </div>
                   <div className="text-xs label-overline mb-1">Session</div>
                   <div className="font-mono text-sm flex items-center gap-2 flex-wrap">{fmtTime(r.check_in)} → {r.check_out ? fmtTime(r.check_out) : "live"} <OfflineSyncBadge record={r}/></div>

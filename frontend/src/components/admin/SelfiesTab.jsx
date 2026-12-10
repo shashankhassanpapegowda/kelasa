@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import AuthPhoto from "@/components/AuthPhoto";
 import { fmtTime } from "@/lib/format";
 import { Camera, CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { FaceVerifiedBadge } from "@/components/FaceVerified";
+import { faceProof } from "@/lib/punchPhoto.mjs";
 
 const retentionLine = (months) => {
   const n = Number.isFinite(Number(months)) ? Number(months) : 1;
@@ -12,7 +14,7 @@ const retentionLine = (months) => {
   return `Check-in, check-out and break selfies are kept for the current month and the previous ${n} calendar months, then deleted.`;
 };
 
-const Shot = ({ path, label, time, purged, empty }) => (
+const Shot = ({ path, label, time, purged, empty, verified, matchPercent, liveness }) => (
   <div className="flex-1 min-w-0">
     <div className="flex items-baseline justify-between mb-1">
       <span className="label-overline">{label}</span>
@@ -20,6 +22,10 @@ const Shot = ({ path, label, time, purged, empty }) => (
     </div>
     {path ? (
       <AuthPhoto path={path} className="w-full aspect-[4/3] object-cover bg-black" fallback={<div className="w-full aspect-[4/3] bg-secondary"/>}/>
+    ) : verified && !purged ? (
+      <div className="w-full aspect-[4/3] bg-[#E7F7EE] grid place-items-center px-2" data-testid="selfie-face-verified">
+        <FaceVerifiedBadge matchPercent={matchPercent} liveness={liveness}/>
+      </div>
     ) : (
       <div className="w-full aspect-[4/3] bg-secondary grid place-items-center text-[11px] text-muted-foreground text-center px-2 leading-snug">
         {purged && !path ? "Photo deleted after retention period" : (empty || (time ? "No photo" : "Not checked out"))}
@@ -75,15 +81,15 @@ export default function SelfiesTab() {
               <div className="font-mono text-xs text-muted-foreground">{item.date}</div>
             </div>
             <div className="flex gap-2">
-              <Shot path={item.check_in_photo_path} label="In" time={item.check_in} purged={!!item.photos_purged_at && !item.check_in_photo_path}/>
-              <Shot path={item.check_out_photo_path} label="Out" time={item.check_out} purged={!!item.photos_purged_at && !item.check_out_photo_path && !!item.check_out}/>
+              <Shot path={item.check_in_photo_path} label="In" time={item.check_in} purged={!!item.photos_purged_at && !item.check_in_photo_path} {...faceProof(item, "check_in")}/>
+              <Shot path={item.check_out_photo_path} label="Out" time={item.check_out} purged={!!item.photos_purged_at && !item.check_out_photo_path && !!item.check_out} {...faceProof(item, "check_out")}/>
             </div>
             {(item.breaks || []).length > 0 && (
               <div className="space-y-2" data-testid={`selfie-breaks-${item.record_id}`}>
                 {item.breaks.map((b, i) => (
                   <div key={b.break_id || i} className="flex gap-2">
-                    <Shot path={b.start_photo_path} label={item.breaks.length > 1 ? `Break ${i + 1}` : "Break"} time={b.start} purged={b.start_photo_purged} empty="No photo"/>
-                    <Shot path={b.end_photo_path} label="Resume" time={b.end} purged={b.end_photo_purged} empty={resumeEmpty(b)}/>
+                    <Shot path={b.start_photo_path} label={item.breaks.length > 1 ? `Break ${i + 1}` : "Break"} time={b.start} purged={b.start_photo_purged} empty="No photo" {...faceProof(b, "start")}/>
+                    <Shot path={b.end_photo_path} label="Resume" time={b.end} purged={b.end_photo_purged} empty={resumeEmpty(b)} {...faceProof(b, "end")}/>
                   </div>
                 ))}
               </div>

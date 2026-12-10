@@ -5,6 +5,9 @@ import requests
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "directory_api: HTTP tests for the staff directory")
+    # The suite must not download or run InsightFace. A test that wants the
+    # engine installs a stand-in and turns this back on.
+    os.environ.setdefault("FACE_RECOGNITION_ENABLED", "false")
 from datetime import datetime, timezone, timedelta
 from pymongo import MongoClient
 

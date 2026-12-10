@@ -6,6 +6,8 @@ import CelebrationBanner from "@/components/CelebrationBanner";
 import MapView from "@/components/MapView";
 import SelfieCapture from "@/components/SelfieCapture";
 import AuthPhoto from "@/components/AuthPhoto";
+import { FaceVerifiedBadge } from "@/components/FaceVerified";
+import { faceProof } from "@/lib/punchPhoto.mjs";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
@@ -384,6 +386,11 @@ export default function Dashboard() {
                 )}
                 {busy && <div className="loading-bar w-full mt-2"/>}
               </div>
+              {user && !user.face_enrolled && (
+                <Link to="/profile" className="mt-4 inline-flex text-sm text-muted-foreground hover:text-foreground" data-testid="enroll-face-prompt">
+                  {t("face.enrollPrompt")}
+                </Link>
+              )}
               {fence && (
                 <div className="mt-4 text-xs font-mono flex items-center gap-1.5" data-testid="geofence-zone">
                   <MapPin size={13} weight="bold" className={zone ? (zone.inside ? "text-[#00E676]" : "text-[#FF3B30]") : "text-muted-foreground"}/>
@@ -453,10 +460,17 @@ export default function Dashboard() {
               </div>
               <div className="divide-y divide-border max-h-[420px] overflow-y-auto" data-testid="history-list">
                 {history.length === 0 && <div className="p-6 text-sm text-muted-foreground">{t("dash.noHistory")}</div>}
-                {history.map(r => (
+                {history.map(r => {
+                  const proof = faceProof(r, "check_in");
+                  const outProof = faceProof(r, "check_out");
+                  return (
                   <div key={r.record_id} className="p-4 flex items-center gap-3">
-                    <AuthPhoto path={r.check_in_photo_path} className="w-12 h-12 object-cover border border-border"
-                      fallback={<div className="w-12 h-12 bg-secondary border border-border"/>}/>
+                    {proof.verified ? (
+                      <FaceVerifiedBadge matchPercent={proof.matchPercent} liveness={proof.liveness}/>
+                    ) : (
+                      <AuthPhoto path={proof.path} className="w-12 h-12 object-cover border border-border"
+                        fallback={<div className="w-12 h-12 bg-secondary border border-border"/>}/>
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <div className="text-sm font-medium">{fmtDate(r.check_in, locale)}</div>
@@ -468,13 +482,17 @@ export default function Dashboard() {
                         {fmtTime(r.check_in, locale)} → {r.check_out ? fmtTime(r.check_out, locale) : t("dash.active")}
                         {r.total_break_minutes > 0 && <span> · {r.total_break_minutes}m</span>}
                       </div>
+                      {outProof.verified && (
+                        <div className="mt-1"><FaceVerifiedBadge matchPercent={outProof.matchPercent} liveness={outProof.liveness}/></div>
+                      )}
                     </div>
                     <div className="text-right">
                       <div className="font-mono text-sm font-semibold">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</div>
                       <div className="text-[10px] label-overline mt-0.5">{r.status}</div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

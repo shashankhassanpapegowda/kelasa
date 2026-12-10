@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import AuthPhoto from "@/components/AuthPhoto";
+import { FaceVerifiedBadge } from "@/components/FaceVerified";
 import { fmtTime } from "@/lib/format";
 import { CaretLeft, CaretRight, X } from "@phosphor-icons/react";
 
@@ -91,6 +92,10 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
               className="w-full max-h-[70dvh] object-contain"
               fallback={<div className="w-full aspect-[4/3] bg-white/10"/>}
             />
+          ) : shot.faceVerified ? (
+            <div className="w-full aspect-[4/3] max-h-[50dvh] grid place-items-center px-6" data-testid="day-photo-verified">
+              <FaceVerifiedBadge matchPercent={shot.matchPercent} liveness={shot.liveness} tone="dark" className="text-sm px-3 py-2"/>
+            </div>
           ) : (
             <div className="w-full aspect-[4/3] max-h-[50dvh] grid place-items-center text-center text-sm text-white/80 px-6" data-testid="day-photo-missing">
               {shot.note}

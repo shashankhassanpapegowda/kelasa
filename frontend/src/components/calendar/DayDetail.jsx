@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { fmtTime, fmtDuration } from "@/lib/format";
 import { STATUS } from "./CalendarGrid";
 import { dayHasSelfies, dayPhotoShots } from "./dayPhotos.mjs";
+import { FaceVerifiedBadge } from "@/components/FaceVerified";
+import { faceProof } from "@/lib/punchPhoto.mjs";
 import { Camera, Coffee, SignIn, SignOut, Warning, PencilSimple, X } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 import { VisitList } from "@/components/VisitLog";
@@ -49,8 +51,14 @@ const CorrectionForm = ({ day, onDone, onCancel }) => {
   );
 };
 
+const FaceLine = ({ proof }) => (
+  proof.verified ? <FaceVerifiedBadge matchPercent={proof.matchPercent} liveness={proof.liveness}/> : null
+);
+
 const Session = ({ s }) => {
   const { t } = useI18n();
+  const punchIn = faceProof(s, "check_in");
+  const punchOut = faceProof(s, "check_out");
   return (
   <div className="border border-border p-3 space-y-2" data-testid={`day-session-${s.record_id}`}>
     <div className="flex items-center justify-between text-sm">
@@ -59,6 +67,12 @@ const Session = ({ s }) => {
       <span className="inline-flex items-center gap-1.5"><SignOut size={14} className="text-[#DC2626]"/> <span className="font-mono">{s.check_out ? fmtTime(s.check_out) : t("day.onDuty")}</span></span>
       <span className="font-mono font-semibold">{fmtDuration(s.net_work_minutes || 0)}</span>
     </div>
+    {(punchIn.verified || punchOut.verified) && (
+      <div className="flex flex-wrap gap-2" data-testid={`day-face-${s.record_id}`}>
+        {punchIn.verified && <FaceLine proof={punchIn}/>}
+        {punchOut.verified && <FaceLine proof={punchOut}/>}
+      </div>
+    )}
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {s.check_in_branch && <span>{t("day.at", { place: s.check_in_branch })}</span>}
       {(s.late_by_minutes || 0) > 0 && <span className="text-[#C2410C]">{t("day.late", { mins: s.late_by_minutes })}</span>}
@@ -70,7 +84,17 @@ const Session = ({ s }) => {
     </div>
     {(s.breaks || []).length > 0 && (
       <div className="text-[11px] font-mono text-muted-foreground" data-testid={`day-breaks-${s.record_id}`}>
-        {s.breaks.map((b, i) => <span key={b.break_id || i} className="mr-3">break {fmtTime(b.start)}–{b.end ? fmtTime(b.end) : "…"}</span>)}
+        {s.breaks.map((b, i) => {
+          const started = faceProof(b, "start");
+          const resumed = faceProof(b, "end");
+          return (
+            <span key={b.break_id || i} className="mr-3 inline-flex items-center gap-1">
+              break {fmtTime(b.start)}–{b.end ? fmtTime(b.end) : "…"}
+              {started.verified && <FaceLine proof={started}/>}
+              {resumed.verified && <FaceLine proof={resumed}/>}
+            </span>
+          );
+        })}
       </div>
     )}
   </div>

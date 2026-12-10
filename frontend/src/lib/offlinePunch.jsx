@@ -4,6 +4,22 @@ import { isNetworkError, listPunches, newPunchId, PUNCH_PATH, removePunch, saveP
 
 const OfflinePunchContext = createContext(null);
 
+function punchBody(item, offline) {
+  const body = {
+    lat: item.lat,
+    lng: item.lng,
+    accuracy: item.accuracy,
+    client_punch_id: item.client_punch_id,
+  };
+  // The frame always travels. The server keeps the JPEG only when the face check is not clean.
+  body.image_b64 = item.image_b64;
+  if (offline) {
+    body.client_timestamp = item.client_timestamp;
+    body.offline_sync = true;
+  }
+  return body;
+}
+
 export function OfflinePunchProvider({ children }) {
   const [items, setItems] = useState([]);
   const [syncing, setSyncing] = useState(false);
@@ -36,15 +52,7 @@ export function OfflinePunchProvider({ children }) {
           break;
         }
         try {
-          await api.post(PUNCH_PATH[item.type], {
-            lat: item.lat,
-            lng: item.lng,
-            accuracy: item.accuracy,
-            image_b64: item.image_b64,
-            client_punch_id: item.client_punch_id,
-            client_timestamp: item.client_timestamp,
-            offline_sync: true,
-          }, { timeout: 20000 });
+          await api.post(PUNCH_PATH[item.type], punchBody(item, true), { timeout: 20000 });
           await removePunch(item.client_punch_id);
           synced += 1;
         } catch (err) {
@@ -96,7 +104,7 @@ export function OfflinePunchProvider({ children }) {
       queued_at: new Date().toISOString(),
       error: null,
     };
-    const onlineBody = { lat, lng, accuracy, image_b64, client_punch_id };
+    const onlineBody = punchBody({ lat, lng, accuracy, image_b64, client_punch_id }, false);
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       await savePunch(queued);
       await refresh();
