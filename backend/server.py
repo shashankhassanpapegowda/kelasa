@@ -815,8 +815,7 @@ def upload_face_image(user_id: str, image_b64: str, kind: str) -> str:
 # ---------- Auth Routes ----------
 @api_router.get("/auth/me")
 async def get_me(user: dict = Depends(get_current_user)):
-    u = dict(user)
-    u.pop("face_descriptor", None)
+    u = publish_user(dict(user))
     u["leave_sandwich_lop"] = await branch_sandwich_lop(user.get("site"))
     return u
 
@@ -1024,8 +1023,8 @@ async def password_login(payload: PasswordLogin, request: Request, response: Res
     await db.login_attempts.delete_many({"identifier": {"$in": [identifier, email]}})
     token = await issue_session(user["user_id"], response)
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_login_at": now_utc().isoformat(), "pending_invite": False}})
-    user_doc = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "face_descriptor": 0, "password_hash": 0})
-    return {"user": user_doc, "session_token": token}
+    user_doc = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
+    return {"user": publish_user(user_doc), "session_token": token}
 
 @api_router.post("/auth/change-password")
 async def change_password(payload: PasswordChange, request: Request, user: dict = Depends(get_current_user)):
@@ -1527,24 +1526,69 @@ def require_selfie(image_b64: str, detail: Optional[str] = None):
     if len(raw) < 200:
         raise HTTPException(status_code=400, detail=detail or "Please take a selfie to check in or out.")
 
+def face_client_fields(user: dict) -> dict:
+    """What Dashboard and Profile should believe about enrolment.
+
+    Only a valid 512-d numeric vector counts as InsightFace-enrolled. A legacy
+    128-d list, a missing descriptor, or a junk vector is reported as not
+    enrolled so the person is asked to enroll again. ``face_needs_reenroll``
+    is the same case when they already have a saved vector, photo, or flag.
+    """
+    raw = user.get("face_descriptor")
+    enrolled = punch_photos.insightface_embedding(raw) is not None
+    has_vector = isinstance(raw, (list, tuple)) and len(raw) > 0
+    has_photo = bool(user.get("face_photo_path"))
+    stored = user.get("face_enrolled") is True
+    return {
+        "face_enrolled": enrolled,
+        "face_needs_reenroll": (not enrolled) and (has_vector or has_photo or stored),
+    }
+
+
+def publish_user(user: dict) -> dict:
+    """Client view of a user document. The descriptor never leaves the server."""
+    user.update(face_client_fields(user))
+    user.pop("face_descriptor", None)
+    user.pop("password_hash", None)
+    return user
+
+
 def _enrolled_descriptor(user: dict):
-    if not user.get("face_enrolled"):
-        return None
-    descriptor = user.get("face_descriptor")
-    if not isinstance(descriptor, list) or len(descriptor) != punch_photos.EMBEDDING_DIM:
-        return None
-    return descriptor
+    """Normalised 512-d enrolment used to verify a punch, or None.
+
+    The stored ``face_enrolled`` flag is ignored on purpose. It stays true for
+    legacy 128-d rows, and a punch must not treat that as a match target.
+    A real 512-d vector is used even when the flag was left false. Anything
+    else skips InsightFace and the selfie is kept, the same as someone who
+    has not enrolled.
+    """
+    raw = user.get("face_descriptor")
+    embedding = punch_photos.insightface_embedding(raw)
+    if embedding is None and (user.get("face_enrolled") or (isinstance(raw, (list, tuple)) and len(raw) > 0)):
+        logger.info(
+            "Face verification skipped for %s: descriptor is %s, not a 512-d InsightFace embedding",
+            user.get("user_id"),
+            f"length {len(raw)}" if isinstance(raw, (list, tuple)) else ("missing" if raw is None else type(raw).__name__),
+        )
+    return embedding
 
 async def prepare_punch_photo(user: dict, image_b64: Optional[str], kind: str, detail: Optional[str] = None):
     """Verify an enrolled face in memory. Write a JPEG only when the check is not clean.
 
-    Someone who is not enrolled, or a server with recognition turned off, still
-    stores the selfie. A clean match drops the image bytes and keeps the score.
+    Someone who is not InsightFace-enrolled (no descriptor, or a legacy 128-d
+    vector), or a server with recognition turned off or failing to load, still
+    stores the selfie and records no match. A valid 512-d embedding always
+    runs the check. A clean match drops the image bytes and keeps the score.
     """
     require_selfie(image_b64 or "", detail)
     prefix = punch_photos.KIND_PREFIX[kind]
     descriptor = _enrolled_descriptor(user)
     verifier = face_engine.current_verifier() if descriptor is not None else None
+    if descriptor is not None and verifier is None:
+        logger.info(
+            "Face verification skipped for %s: InsightFace is off or failed to load; keeping the selfie",
+            user.get("user_id"),
+        )
     if verifier is None or descriptor is None:
         return upload_face_image(user["user_id"], image_b64, kind), {}
     try:
@@ -4258,7 +4302,7 @@ async def load_profile(user_id: str) -> dict:
         {"user_id": user_id},
         {"_id": 0, "avatar_path": 1, "name": 1, "email": 1, "phone": 1, "site": 1, "department": 1,
          "directory_show_phone": 1, "directory_show_email": 1,
-         "face_enrolled": 1, "face_photo_path": 1},
+         "face_enrolled": 1, "face_descriptor": 1, "face_photo_path": 1},
     )
     pending = await db.bank_change_requests.find_one({"user_id": user_id, "status": "pending"}, {"_id": 0})
     last = await db.bank_change_requests.find_one(
@@ -4268,7 +4312,7 @@ async def load_profile(user_id: str) -> dict:
     # Missing opt-in flags stay off. Staff cannot change the phone or email values here.
     merged["directory_show_phone"] = merged.get("directory_show_phone") is True
     merged["directory_show_email"] = merged.get("directory_show_email") is True
-    return merged
+    return publish_user(merged)
 
 async def ensure_can_view_sensitive(actor: dict, target_id: str):
     if actor.get("role") == "admin":

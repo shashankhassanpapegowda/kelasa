@@ -53,4 +53,11 @@ test("the offline queue always sends the frame so the server can verify it", () 
   assert.match(i18n, /"face\.verified": "ಮುಖ ದೃಢಪಟ್ಟಿದೆ"/);
   assert.match(i18n, /"face\.enroll": "Enroll face"/);
   assert.match(i18n, /"face\.enroll": "ಮುಖ ನೋಂದಾಯಿಸಿ"/);
+  assert.match(i18n, /"face\.reenroll": "Update face photo"/);
+  assert.match(i18n, /"face\.reenroll": "ಮುಖ ಫೋಟೋ ಬದಲಾಯಿಸಿ"/);
+  const profile = readFileSync(join(here, "../pages/ProfilePage.jsx"), "utf8");
+  assert.match(profile, /p\.face_enrolled \? t\("face\.reenroll"\) : t\("face\.enroll"\)/);
+  const dashboard = readFileSync(join(here, "../pages/Dashboard.jsx"), "utf8");
+  assert.match(dashboard, /faceEnrolled === false/);
+  assert.match(dashboard, /t\("face\.enrollPrompt"\)/);
 });

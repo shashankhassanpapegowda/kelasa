@@ -253,6 +253,7 @@ export default function Dashboard() {
     break_start: { title: t("face.breakStartTitle"), subtitle: t("face.breakStartSub"), cta: t("face.breakStartCta") },
     break_end: { title: t("face.breakEndTitle"), subtitle: t("face.breakEndSub"), cta: t("face.breakEndCta") },
   };
+  const faceEnrolled = profile?.face_enrolled ?? user?.face_enrolled;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -386,7 +387,7 @@ export default function Dashboard() {
                 )}
                 {busy && <div className="loading-bar w-full mt-2"/>}
               </div>
-              {user && !user.face_enrolled && (
+              {user && faceEnrolled === false && (
                 <Link to="/profile" className="mt-4 inline-flex text-sm text-muted-foreground hover:text-foreground" data-testid="enroll-face-prompt">
                   {t("face.enrollPrompt")}
                 </Link>

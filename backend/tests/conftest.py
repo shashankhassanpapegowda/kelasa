@@ -39,7 +39,7 @@ def tiny_jpeg_b64():
 
 @pytest.fixture(scope="session")
 def enrolled_descriptor():
-    """A consistent 128-dim descriptor used for both seeding and check-in matching."""
+    """Legacy 128-d face-api vector. /auth/me reports this as not InsightFace-enrolled."""
     return [0.0] * 128
 
 
