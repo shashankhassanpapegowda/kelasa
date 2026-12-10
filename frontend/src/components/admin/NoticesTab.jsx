@@ -4,11 +4,48 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { Megaphone, Trash, PushPin } from "@phosphor-icons/react";
 
+function Receipts({ id }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    api.get(`/admin/announcements/${id}/receipts`).then(r => setData(r.data)).catch(() => setData({ read: [], unread: [], error: true }));
+  }, [id]);
+  if (!data) return <div className="mt-3 text-xs text-muted-foreground">Loading who has read this…</div>;
+  if (data.error) return <div className="mt-3 text-xs text-muted-foreground">Could not load read receipts.</div>;
+  const when = (iso) => {
+    try { return new Date(iso).toLocaleString(); } catch { return iso || ""; }
+  };
+  return (
+    <div className="mt-3 grid sm:grid-cols-2 gap-3 text-xs" data-testid={`notice-receipts-${id}`}>
+      <div>
+        <div className="label-overline mb-1">Read</div>
+        {(data.read || []).map(person => (
+          <div key={person.user_id} className="py-1 border-b border-border" data-testid={`notice-read-${person.user_id}`}>
+            <div>{person.name}</div>
+            <div className="font-mono text-[10px] text-muted-foreground">{person.site || "—"} · {when(person.read_at)}</div>
+          </div>
+        ))}
+        {(data.read || []).length === 0 && <div className="text-muted-foreground">No one yet.</div>}
+      </div>
+      <div>
+        <div className="label-overline mb-1">Not read</div>
+        {(data.unread || []).map(person => (
+          <div key={person.user_id} className="py-1 border-b border-border" data-testid={`notice-unread-${person.user_id}`}>
+            <div>{person.name}</div>
+            <div className="font-mono text-[10px] text-muted-foreground">{person.site || "—"}</div>
+          </div>
+        ))}
+        {(data.unread || []).length === 0 && <div className="text-muted-foreground">Everyone has read it.</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function NoticesTab() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [items, setItems] = useState([]);
   const [sites, setSites] = useState(isAdmin ? [] : (user?.managed_sites || []));
+  const [open, setOpen] = useState(null);
   const [f, setF] = useState({ title: "", body: "", pinned: false, notify_phones: true, audience: isAdmin ? "all" : "branches", branches: [] });
 
   const load = async () => {
@@ -119,9 +156,16 @@ export default function NoticesTab() {
                 </button>
               </div>
               {a.body && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{a.body}</p>}
-              <div className="text-[10px] font-mono text-muted-foreground mt-2">
-                {a.author_name} · {new Date(a.created_at).toLocaleString()} · {a.audience === "branches" ? (a.branches || []).join(", ") : "Whole company"}
+              <div className="text-[10px] font-mono text-muted-foreground mt-2 flex items-center gap-2 flex-wrap">
+                <span>{a.author_name} · {new Date(a.created_at).toLocaleString()} · {a.audience === "branches" ? (a.branches || []).join(", ") : "Whole company"}</span>
+                {a.target_count != null && (
+                  <button type="button" onClick={() => setOpen(open === a.announcement_id ? null : a.announcement_id)}
+                    className="underline" data-testid={`notice-progress-${a.announcement_id}`}>
+                    {a.read_count ?? 0} / {a.target_count} read
+                  </button>
+                )}
               </div>
+              {open === a.announcement_id && <Receipts id={a.announcement_id}/>}
             </div>
           ))}
           {items.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">No notices yet.</div>}

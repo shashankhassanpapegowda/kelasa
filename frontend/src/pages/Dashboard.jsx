@@ -75,6 +75,7 @@ export default function Dashboard() {
   const [pendingGeo, setPendingGeo] = useState(null);
   const [livePos, setLivePos] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [unreadNotices, setUnreadNotices] = useState(0);
   const [fence, setFence] = useState(null);
   const [profile, setProfile] = useState(null);
   const [todayTiming, setTodayTiming] = useState(null);
@@ -118,6 +119,7 @@ export default function Dashboard() {
       .then(r => {
         const items = r.data.announcements || [];
         setNotice(items.find(a => a.pinned) || items[0] || null);
+        setUnreadNotices(r.data.unread_count || 0);
       })
       .catch(() => {});
   }, []);
@@ -283,12 +285,31 @@ export default function Dashboard() {
           {notice && (
             <div className="mt-6 border border-border bg-card p-4 flex items-start gap-3" data-testid="dashboard-notice">
               {notice.pinned ? <PushPin size={16} weight="fill" className="text-primary mt-0.5 shrink-0"/> : <Megaphone size={16} weight="bold" className="text-primary mt-0.5 shrink-0"/>}
-              <div className="min-w-0">
-                <div className="text-sm font-medium">{notice.title}</div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="text-sm font-medium">{notice.title}</div>
+                  {notice.unread && <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid="dashboard-notice-unread">{t("notice.unread")}</span>}
+                </div>
                 {notice.body && <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{notice.body}</p>}
-                <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-2">
+                <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
                   <span>{notice.author_name}</span>
                   <Link to="/leave" className="underline" data-testid="notice-see-all">{t("dash.seeAll")}</Link>
+                  {unreadNotices > (notice.unread ? 1 : 0) && (
+                    <span data-testid="dashboard-notice-more">{t("notice.unreadCount", { count: unreadNotices })}</span>
+                  )}
+                  {notice.unread ? (
+                    <button type="button" className="underline text-foreground" data-testid="dashboard-notice-ack"
+                      onClick={async () => {
+                        try {
+                          const { data } = await api.post(`/announcements/${notice.announcement_id}/read`);
+                          setNotice({ ...notice, unread: false, read_at: data.read_at });
+                          setUnreadNotices(n => Math.max(0, n - 1));
+                          toast.success(t("notice.acked"));
+                        } catch { toast.error(t("notice.ackFail")); }
+                      }}>{t("notice.ack")}</button>
+                  ) : (
+                    <span data-testid="dashboard-notice-read">{t("notice.acked")}</span>
+                  )}
                 </div>
               </div>
             </div>

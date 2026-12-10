@@ -42,6 +42,7 @@ All times are Asia/Kolkata. Each job is a `POST` to the backend with `Authorizat
 | morning-celebrations | daily 08:00 | `/api/cron/celebrations` |
 | checkout-reminders | every 15 minutes | `/api/cron/checkout-reminders` |
 | missed-checkout-digest | daily 08:00 | `/api/cron/missed-checkout-digest` |
+| morning-digest | Mon–Sat 10:00 | `/api/cron/morning-digest` |
 | selfie-purge | daily 03:00 | `/api/cron/selfie-purge` |
 | chat-purge | daily 03:30 | `/api/cron/chat-purge` |
 
