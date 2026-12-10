@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { X, PaperPlaneRight, ImageSquare } from "@phosphor-icons/react";
 import ChatNotice from "@/components/ChatNotice";
 import { resizeChatPhoto } from "@/lib/chatPhoto";
+import { useI18n } from "@/lib/i18n";
 
 const SUGGEST = {
   birthday: ["Happy birthday! Have a fantastic day!", "Many happy returns of the day!", "Wishing you a great year ahead!"],
@@ -13,6 +14,7 @@ const SUGGEST = {
 };
 
 export default function WishDialog({ c, onClose, onSent }) {
+  const { t } = useI18n();
   const [msg, setMsg] = useState("");
   const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -22,16 +24,16 @@ export default function WishDialog({ c, onClose, onSent }) {
     e.target.value = "";
     if (!file) return;
     try { setPhoto(await resizeChatPhoto(file)); }
-    catch (err) { toast.error(err.message || "Could not use that photo"); }
+    catch (err) { toast.error(err.message || t("wish.photoFail")); }
   };
   const send = async () => {
-    if (!msg.trim() && !photo) return toast.error("Write a message or attach a photo");
+    if (!msg.trim() && !photo) return toast.error(t("wish.need"));
     setBusy(true);
     try {
       const { data } = await api.post("/wishes", { to_user_id: c.user_id, kind: c.kind, message: msg, image_b64: photo || undefined });
-      toast.success(`Wish sent to ${c.name?.split(" ")[0]}`);
+      toast.success(t("wish.sent", { name: c.name?.split(" ")[0] }));
       onSent(data.wish);
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("wish.sendFail")); }
     finally { setBusy(false); }
   };
   return createPortal(
@@ -39,8 +41,8 @@ export default function WishDialog({ c, onClose, onSent }) {
       <div className="bg-card border border-border max-w-md w-full" onClick={e => e.stopPropagation()}>
         <div className="p-4 border-b border-border flex items-center justify-between">
           <div>
-            <div className="label-overline">Private wish</div>
-            <div className="font-semibold mt-0.5">To {c.name}</div>
+            <div className="label-overline">{t("wish.private")}</div>
+            <div className="font-semibold mt-0.5">{t("wish.to", { name: c.name })}</div>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-secondary" data-testid="wish-dialog-close"><X size={18} weight="bold"/></button>
         </div>

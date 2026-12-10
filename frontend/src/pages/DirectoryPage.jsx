@@ -8,6 +8,7 @@ import AuthPhoto from "@/components/AuthPhoto";
 import WishDialog from "@/components/WishDialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Briefcase, Cake, CheckCircle, ChatCircle, HandHeart, Heart, MagnifyingGlass, Phone, EnvelopeSimple } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -19,6 +20,7 @@ const selectCls = "bg-background border border-border px-2 py-2 text-sm";
 
 export default function DirectoryPage() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const [q, setQ] = useState("");
   const [site, setSite] = useState("");
   const [department, setDepartment] = useState("");
@@ -36,7 +38,7 @@ export default function DirectoryPage() {
       if (department) params.department = department;
       api.get("/directory", { params })
         .then(r => setData(r.data))
-        .catch(() => { setData({ people: [], branches: [], departments: [] }); toast.error("Could not load people"); });
+        .catch(() => { setData({ people: [], branches: [], departments: [] }); toast.error(t("dir.loadFail")); });
     }, 250);
     return () => clearTimeout(handle);
   }, [q, site, department]);
@@ -50,49 +52,47 @@ export default function DirectoryPage() {
     setProfile(null);
     api.get(`/directory/${person.user_id}`)
       .then(r => setProfile(r.data))
-      .catch(() => { setOpenId(null); toast.error("That person isn’t in your directory"); });
+      .catch(() => { setOpenId(null); toast.error(t("dir.missing")); });
   };
 
   const people = data?.people || [];
   const sections = groupPeople(people);
-  const intro = user?.role === "admin"
-    ? "Everyone in the company, including people who don’t have a home branch yet."
-    : "People at your branch, and at branches an admin has linked with yours.";
+  const intro = user?.role === "admin" ? t("dir.adminIntro") : t("dir.intro");
 
   return (
     <div className="min-h-screen bg-background">
       <AppHeader/>
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="directory-page">
-        <div className="label-overline">Staff</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">People</h1>
+        <div className="label-overline">{t("dir.overline")}</div>
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("dir.title")}</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-xl">{intro}</p>
 
         <div className="mt-6 flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <MagnifyingGlass size={14} weight="bold" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, branch, code" data-testid="directory-search"
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder={t("dir.search")} data-testid="directory-search"
               className="w-full bg-card border border-border pl-8 pr-3 py-2 text-sm"/>
           </div>
           <select value={site} onChange={e => setSite(e.target.value)} data-testid="directory-branch-filter" className={selectCls}>
-            <option value="">All branches</option>
+            <option value="">{t("dir.allBranches")}</option>
             {(data?.branches || []).map(name => <option key={name} value={name}>{name}</option>)}
           </select>
           <select value={department} onChange={e => setDepartment(e.target.value)} data-testid="directory-department-filter" className={selectCls}>
-            <option value="">All departments</option>
+            <option value="">{t("dir.allDepts")}</option>
             {(data?.departments || []).map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
 
-        {!data ? <div className="mt-8 text-sm text-muted-foreground">Loading…</div> : people.length === 0 ? (
+        {!data ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : people.length === 0 ? (
           <div className="mt-8 border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="directory-empty">
-            No one matches.
+            {t("dir.empty")}
           </div>
         ) : (
           <div className="mt-8 space-y-8">
             {sections.map(section => (
               <section key={section.title}>
                 <div className="flex items-baseline justify-between gap-3 mb-3">
-                  <h2 className="text-lg font-semibold">{section.title}</h2>
+                  <h2 className="text-lg font-semibold">{section.key === "company" ? t("dir.company") : section.title}</h2>
                   <span className="font-mono text-xs text-muted-foreground">{section.people.length}</span>
                 </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -117,8 +117,8 @@ export default function DirectoryPage() {
             />
           ) : (
             <SheetHeader>
-              <SheetTitle>People</SheetTitle>
-              <SheetDescription>Loading…</SheetDescription>
+              <SheetTitle>{t("dir.title")}</SheetTitle>
+              <SheetDescription>{t("dir.loading")}</SheetDescription>
             </SheetHeader>
           )}
         </SheetContent>
@@ -144,12 +144,13 @@ function groupPeople(people) {
     bySite.get(person.site).push(person);
   });
   const sections = [];
-  if (company.length) sections.push({ title: "Company", people: company });
+  if (company.length) sections.push({ title: "Company", key: "company", people: company });
   bySite.forEach((list, title) => sections.push({ title, people: list }));
   return sections;
 }
 
 function PersonCard({ person, onOpen }) {
+  const { t } = useI18n();
   const celebrating = person.celebrating || [];
   return (
     <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === "Enter" && onOpen()} data-testid={`directory-card-${person.user_id}`}
@@ -158,8 +159,8 @@ function PersonCard({ person, onOpen }) {
         fallback={<div className="w-12 h-12 rounded-full bg-secondary grid place-items-center text-sm font-medium">{person.name?.[0] || "?"}</div>}/>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className="text-sm font-medium truncate">{person.name || "Unnamed"}</span>
-          {person.role === "admin" && <span className="text-[9px] font-mono uppercase tracking-wider bg-foreground text-background px-1 py-0.5 shrink-0">Admin</span>}
+          <span className="text-sm font-medium truncate">{person.name || t("dir.unnamed")}</span>
+          {person.role === "admin" && <span className="text-[9px] font-medium bg-foreground text-background px-1 py-0.5 shrink-0">{t("dir.admin")}</span>}
         </span>
         <span className="block text-xs text-muted-foreground truncate">{[person.designation, person.department].filter(Boolean).join(" · ") || "—"}</span>
         {celebrating.length > 0 && (
@@ -168,7 +169,7 @@ function PersonCard({ person, onOpen }) {
               const meta = KIND[kind];
               if (!meta) return null;
               const Icon = meta.icon;
-              return <span key={kind} className="text-[10px] inline-flex items-center gap-1" style={{ color: meta.color }} data-testid={`directory-badge-${person.user_id}-${kind}`}><Icon size={11} weight="fill"/> {meta.label}</span>;
+              return <span key={kind} className="text-[10px] inline-flex items-center gap-1" style={{ color: meta.color }} data-testid={`directory-badge-${person.user_id}-${kind}`}><Icon size={11} weight="fill"/> {t(kind === "birthday" ? "kind.birthday" : kind === "wedding_anniversary" ? "kind.wedding" : "kind.work")}</span>;
             })}
           </span>
         )}
@@ -176,7 +177,7 @@ function PersonCard({ person, onOpen }) {
       {person.can_message && (
         <Link to={`/wishes?with=${person.user_id}`} onClick={e => e.stopPropagation()} data-testid={`directory-message-${person.user_id}`}
           className="shrink-0 text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary hover:text-primary">
-          <ChatCircle size={12} weight="bold"/> Message
+          <ChatCircle size={12} weight="bold"/> {t("dir.message")}
         </Link>
       )}
     </div>
@@ -184,6 +185,8 @@ function PersonCard({ person, onOpen }) {
 }
 
 function PersonSheet({ profile, me, celebrations, onWish }) {
+  const { t } = useI18n();
+  const kindLabel = (kind) => t(kind === "birthday" ? "kind.birthday" : kind === "wedding_anniversary" ? "kind.wedding" : "kind.work");
   const celebrating = profile.celebrating || [];
   return (
     <>
@@ -192,22 +195,22 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
           <AuthPhoto path={profile.avatar_path} className="w-16 h-16 rounded-full object-cover border border-border"
             fallback={<div className="w-16 h-16 rounded-full bg-secondary grid place-items-center text-xl font-semibold">{profile.name?.[0] || "?"}</div>}/>
           <div className="min-w-0 text-left">
-            <SheetTitle className="truncate" data-testid="directory-sheet-name">{profile.name || "Unnamed"}</SheetTitle>
-            <SheetDescription className="truncate">{[profile.designation, profile.department].filter(Boolean).join(" · ") || "Staff"}</SheetDescription>
+            <SheetTitle className="truncate" data-testid="directory-sheet-name">{profile.name || t("dir.unnamed")}</SheetTitle>
+            <SheetDescription className="truncate">{[profile.designation, profile.department].filter(Boolean).join(" · ") || t("dir.staff")}</SheetDescription>
           </div>
         </div>
       </SheetHeader>
       <dl className="mt-6 space-y-3 text-sm" data-testid="directory-sheet-fields">
-        <Row label="Branch" value={profile.site || "Company"}/>
-        <Row label="Department" value={profile.department || "—"}/>
-        <Row label="Employee code" value={profile.employee_code || "—"}/>
-        {profile.phone && <Row label="Phone" value={<a href={`tel:${profile.phone}`} className="inline-flex items-center gap-1 text-primary"><Phone size={12} weight="bold"/>{profile.phone}</a>}/>}
-        {profile.email && <Row label="Email" value={<a href={`mailto:${profile.email}`} className="inline-flex items-center gap-1 text-primary break-all"><EnvelopeSimple size={12} weight="bold"/>{profile.email}</a>}/>}
+        <Row label={t("dir.branch")} value={profile.site || t("dir.company")}/>
+        <Row label={t("dir.department")} value={profile.department || "—"}/>
+        <Row label={t("dir.code")} value={profile.employee_code || "—"}/>
+        {profile.phone && <Row label={t("dir.phone")} value={<a href={`tel:${profile.phone}`} className="inline-flex items-center gap-1 text-primary"><Phone size={12} weight="bold"/>{profile.phone}</a>}/>}
+        {profile.email && <Row label={t("dir.email")} value={<a href={`mailto:${profile.email}`} className="inline-flex items-center gap-1 text-primary break-all"><EnvelopeSimple size={12} weight="bold"/>{profile.email}</a>}/>}
       </dl>
       {profile.user_id !== me && profile.can_message && (
         <Link to={`/wishes?with=${profile.user_id}`} data-testid={`directory-sheet-message-${profile.user_id}`}
           className="mt-6 w-full border border-foreground px-3 py-2 text-sm inline-flex items-center justify-center gap-1.5 hover:bg-foreground hover:text-background">
-          <ChatCircle size={14} weight="bold"/> Message
+          <ChatCircle size={14} weight="bold"/> {t("dir.message")}
         </Link>
       )}
       {profile.user_id !== me && celebrating.length > 0 && (
@@ -219,7 +222,7 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
             if (sent) {
               return (
                 <Link key={kind} to={`/wishes?open=${sent.my_wish_id}`} className="text-sm text-[#00A86B] inline-flex items-center gap-1.5" data-testid={`directory-wished-${kind}`}>
-                  <CheckCircle size={14} weight="fill"/> Wished · {meta.label}
+                  <CheckCircle size={14} weight="fill"/> {t("dir.wished", { label: kindLabel(kind) })}
                 </Link>
               );
             }
@@ -227,7 +230,7 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
               <button key={kind} type="button" data-testid={`directory-wish-${kind}`}
                 onClick={() => onWish({ user_id: profile.user_id, name: profile.name, kind })}
                 className="w-full border border-border px-3 py-2 text-sm inline-flex items-center justify-center gap-1.5 hover:border-primary hover:text-primary">
-                <HandHeart size={14} weight="bold"/> Wish · {meta.label}
+                <HandHeart size={14} weight="bold"/> {t("dir.wish", { label: kindLabel(kind) })}
               </button>
             );
           })}

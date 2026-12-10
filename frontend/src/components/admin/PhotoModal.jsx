@@ -5,6 +5,27 @@ import { fmtTime, fmtAcc, accClass } from "@/lib/format";
 export const PhotoModal = ({ data, onClose }) => {
   if (!data) return null;
   const { record, kind } = data;
+  if (kind === "visit") {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm grid place-items-center p-4" onClick={onClose} data-testid="photo-modal">
+        <div className="bg-card border border-border max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
+          <div className="p-4 border-b border-border flex items-center justify-between">
+            <div>
+              <div className="label-overline">{data.label || "Visit"}</div>
+              <div className="font-semibold tracking-tight mt-0.5">{record.place_name}</div>
+            </div>
+            <button onClick={onClose} className="p-1 hover:bg-secondary" data-testid="close-photo-modal"><X size={18} weight="bold"/></button>
+          </div>
+          <AuthPhoto path={data.path} className="w-full max-h-[70vh] object-contain bg-black" fallback={<div className="w-full aspect-[4/3] bg-secondary"/>}/>
+          <div className="p-4 text-sm space-y-1">
+            <div>{record.purpose_label || record.purpose}{record.purpose_text ? ` · ${record.purpose_text}` : ""}</div>
+            <div className="font-mono text-xs text-muted-foreground">{fmtTime(record.visited_at)} · {record.lat?.toFixed(5)}, {record.lng?.toFixed(5)}</div>
+            {record.note && <div className="text-muted-foreground">{record.note}</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
   const lat = kind === "in" ? record.check_in_lat : record.check_out_lat;
   const lng = kind === "in" ? record.check_in_lng : record.check_out_lng;
   const acc = kind === "in" ? record.check_in_accuracy : record.check_out_accuracy;

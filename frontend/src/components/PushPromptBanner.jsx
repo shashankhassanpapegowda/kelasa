@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BellSimpleRinging, DeviceMobile, X } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import {
   currentSubscription, dismissPushPrompt, iosNeedsHomeScreen, pushPromptDismissed,
   pushSupported, syncPushSubscription,
@@ -9,6 +10,7 @@ import {
 
 export default function PushPromptBanner() {
   const { user, loading } = useAuth();
+  const { t } = useI18n();
   const [dismissed, setDismissed] = useState(() => pushPromptDismissed());
   const [mode, setMode] = useState(null);
 
@@ -51,10 +53,10 @@ export default function PushPromptBanner() {
 
   const ios = mode === "ios";
   const copy = ios
-    ? ["Add to Home Screen first", "iPhone only delivers Kelasa notifications from the installed app. Tap Share, choose Add to Home Screen, then open Kelasa from the icon."]
+    ? [t("push.homeTitle"), t("push.homeBody")]
     : mode === "denied"
-      ? ["Notifications are blocked", "Allow notifications for this site in your browser or phone settings, then turn them on from Profile."]
-      : ["Turn on phone notifications", "Leave decisions, payslips and reminders can reach this phone even when Kelasa is closed."];
+      ? [t("push.blockedTitle"), t("push.blockedBody")]
+      : [t("push.onTitle"), t("push.onBody")];
 
   return (
     <div className="border-b border-[#0047FF]/30 bg-[#0047FF]/5 px-4 sm:px-6 py-3" data-testid="push-prompt-banner">
@@ -69,10 +71,10 @@ export default function PushPromptBanner() {
         <div className="flex items-center gap-2 shrink-0">
           {!ios && (
             <Link to="/profile#phone-notifications" className="bg-foreground text-background px-3 py-1.5 text-sm hover:bg-primary transition-colors" data-testid="push-prompt-turn-on">
-              {mode === "denied" ? "Open settings" : "Turn on"}
+              {mode === "denied" ? t("push.settings") : t("push.turnOn")}
             </Link>
           )}
-          <button onClick={dismiss} aria-label="Dismiss notification reminder" data-testid="push-prompt-dismiss"
+          <button onClick={dismiss} aria-label={t("push.dismiss")} data-testid="push-prompt-dismiss"
             className="border border-border bg-card p-1.5 hover:bg-secondary">
             <X size={14} weight="bold"/>
           </button>

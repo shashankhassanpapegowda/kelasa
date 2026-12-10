@@ -12,6 +12,11 @@ import { useAuth } from "@/lib/auth";
 import { getAccuratePosition, startLiveWatch } from "@/lib/geo";
 import { Link } from "react-router-dom";
 import AbsentToday from "@/components/AbsentToday";
+import VisitLog, { VisitList } from "@/components/VisitLog";
+import OfflineBanner from "@/components/OfflineBanner";
+import { PhotoModal } from "@/components/admin/PhotoModal";
+import { useI18n } from "@/lib/i18n";
+import { useOfflinePunch } from "@/lib/offlinePunch";
 import { Camera, Clock, Path as PathIcon, MapPin, ArrowsClockwise, GpsFix, WarningCircle, Coffee, ArrowCounterClockwise, Megaphone, PushPin } from "@phosphor-icons/react";
 
 const PING_INTERVAL_MS = 30_000;
@@ -34,8 +39,8 @@ const zoneFor = (fence, pos) => {
   return best;
 };
 
-const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "—";
-const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { day: '2-digit', month: 'short' }) : "—";
+const fmtTime = (iso, locale) => iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : "—";
+const fmtDate = (iso, locale) => iso ? new Date(iso).toLocaleDateString(locale, { day: '2-digit', month: 'short' }) : "—";
 const fmtDuration = (mins) => {
   if (mins == null) return "—";
   const h = Math.floor(mins / 60); const m = mins % 60;
@@ -55,10 +60,14 @@ const accClass = (m) => {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { t, locale } = useI18n();
+  const { submitPunch } = useOfflinePunch();
   const [active, setActive] = useState(null);
   const [todayRecords, setTodayRecords] = useState([]);
   const [pings, setPings] = useState([]);
+  const [visits, setVisits] = useState([]);
   const [history, setHistory] = useState([]);
+  const [visitPhoto, setVisitPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState("00:00:00");
   const [faceOpen, setFaceOpen] = useState(false);
@@ -78,19 +87,26 @@ export default function Dashboard() {
 
 
   const refresh = async () => {
-    const [t, l, h] = await Promise.all([
+    const [todayRes, loc, hist, visitRes] = await Promise.all([
       api.get("/attendance/today"),
       api.get("/location/today"),
       api.get("/attendance/me?limit=20"),
+      api.get("/visits/me"),
     ]);
-    setActive(t.data.active);
-    setTodayRecords(t.data.today_records || []);
-    setTodayTiming(t.data.timing || null);
-    setPings(l.data.pings || []);
-    setHistory(h.data.records || []);
+    setActive(todayRes.data.active);
+    setTodayRecords(todayRes.data.today_records || []);
+    setTodayTiming(todayRes.data.timing || null);
+    setPings(loc.data.pings || []);
+    setHistory(hist.data.records || []);
+    setVisits(visitRes.data.visits || []);
   };
 
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    const onSynced = () => { refresh(); };
+    window.addEventListener("kelasa-punches-synced", onSynced);
+    return () => window.removeEventListener("kelasa-punches-synced", onSynced);
+  }, []);
 
   useEffect(() => {
     api.get("/attendance/geofence").then(r => setFence(r.data)).catch(() => {});
@@ -150,15 +166,15 @@ export default function Dashboard() {
   }, [active?.record_id, active?.on_break]);
 
   const locationError = (e) => (/timeout/i.test(e?.message || "")
-    ? "Couldn't get your location in time. Step outside or turn on Precise Location, then try again."
-    : (e?.message || "Could not get your location."));
+    ? t("dash.locTimeout")
+    : (e?.message || t("dash.locFail")));
 
   const acquirePosition = async () => {
     const recent = lastFixRef.current;
     const g = recent && Date.now() - recent.at < 60000 && (recent.accuracy ?? 999) <= 150
       ? recent : await getAccuratePosition({ desiredAccuracy: 30, fallbackAccuracy: 150, maxWait: 15000 });
     if (g.accuracy > 200) {
-      toast.warning(`Low GPS accuracy (±${Math.round(g.accuracy)}m). Move outside / enable Precise Location.`);
+      toast.warning(t("dash.lowGps", { m: Math.round(g.accuracy) }));
     }
     return g;
   };
@@ -170,7 +186,7 @@ export default function Dashboard() {
       const z = zoneFor(fence, g);
       setZone(z);
       if (z && !z.inside) {
-        toast.error(`You are ${Math.round(z.gap)} m outside ${z.name}. Move inside a branch area to punch ${mode}.`);
+        toast.error(t("dash.outsidePunch", { gap: Math.round(z.gap), name: z.name, mode: mode === "in" ? t("dash.modeIn") : t("dash.modeOut") }));
         return;
       }
       setPendingGeo(g);
@@ -198,35 +214,41 @@ export default function Dashboard() {
   };
 
   const handleFaceCapture = async ({ image_b64 }) => {
-    const payload = { lat: pendingGeo.lat, lng: pendingGeo.lng, accuracy: pendingGeo.accuracy, image_b64 };
-    try {
-      if (faceMode === "break_start" || faceMode === "break_end") {
-        const starting = faceMode === "break_start";
-        await api.post(starting ? "/attendance/break/start" : "/attendance/break/end", payload);
-        toast.success(starting ? "Break started — tracking paused." : "Break ended — tracking resumed.");
-      } else if (faceMode === "in") {
-        const res = await api.post("/attendance/checkin", payload);
-        if (res.data.late_by_minutes > 0) {
-          toast.warning(`Checked in — you are ${res.data.late_by_minutes} min late.`);
-        } else {
-          toast.success("Checked in. Tracking started.");
-        }
-      } else {
-        await api.post("/attendance/checkout", payload);
-        toast.success("Checked out. Session saved.");
-      }
+    const type = faceMode === "in" ? "checkin" : faceMode === "out" ? "checkout" : faceMode;
+    const result = await submitPunch({
+      type, lat: pendingGeo.lat, lng: pendingGeo.lng, accuracy: pendingGeo.accuracy, image_b64,
+    });
+    if (result.queued) {
+      toast.message(t("offline.saved"));
       setFaceOpen(false);
       setPendingGeo(null);
-      await refresh();
-    } catch (e) {
-      throw e;
+      return;
     }
+    const res = { data: result.data };
+    if (faceMode === "break_start" || faceMode === "break_end") {
+      toast.success(faceMode === "break_start" ? t("dash.breakStarted") : t("dash.breakEnded"));
+    } else if (faceMode === "in") {
+      if (res.data.late_by_minutes > 0) toast.warning(t("dash.checkedInLate", { mins: res.data.late_by_minutes }));
+      else toast.success(t("dash.checkedIn"));
+    } else {
+      toast.success(t("dash.checkedOut"));
+    }
+    setFaceOpen(false);
+    setPendingGeo(null);
+    await refresh();
   };
 
   const todayMinutes = todayRecords.reduce((acc, r) => acc + (r.net_work_minutes || r.duration_minutes || 0), 0);
   const todayBreakMinutes = todayRecords.reduce((acc, r) => acc + (r.total_break_minutes || 0), 0);
   const onBreak = !!active?.on_break;
   const lateBy = todayRecords[0]?.late_by_minutes ?? null;
+
+  const faceCopy = {
+    in: { title: t("face.inTitle"), subtitle: t("face.inSub"), cta: t("face.inCta") },
+    out: { title: t("face.outTitle"), subtitle: t("face.outSub"), cta: t("face.outCta") },
+    break_start: { title: t("face.breakStartTitle"), subtitle: t("face.breakStartSub"), cta: t("face.breakStartCta") },
+    break_end: { title: t("face.breakEndTitle"), subtitle: t("face.breakEndSub"), cta: t("face.breakEndCta") },
+  };
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -235,24 +257,24 @@ export default function Dashboard() {
         <div className="px-4 sm:px-6 py-6">
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
-              <div className="label-overline" data-testid="dashboard-overline">My Day</div>
-              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{new Date().toLocaleDateString([], { weekday:'long', day:'2-digit', month:'long' })}</h1>
+              <div className="label-overline" data-testid="dashboard-overline">{t("dash.myDay")}</div>
+              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{new Date().toLocaleDateString(locale, { weekday:'long', day:'2-digit', month:'long' })}</h1>
               {todayTiming ? (
                 <div className="mt-2 text-xs font-mono text-muted-foreground" data-testid="today-timing">
                   {todayTiming.off || !todayTiming.working
-                    ? "Today · scheduled day off"
-                    : <>Today · <span className="text-foreground">{todayTiming.start}</span>{todayTiming.end ? ` – ${todayTiming.end}` : ""}
-                      {todayTiming.break_minutes != null ? ` · break ${todayTiming.break_minutes}m` : ""}
-                      {todayTiming.grace_minutes != null ? ` · late after ${todayTiming.grace_minutes}m` : ""}</>}
+                    ? t("dash.scheduledOff")
+                    : <>{t("dash.todayTiming")} · <span className="text-foreground">{todayTiming.start}</span>{todayTiming.end ? ` – ${todayTiming.end}` : ""}
+                      {todayTiming.break_minutes != null ? ` · ${t("dash.breakLimit")} ${todayTiming.break_minutes}m` : ""}
+                      {todayTiming.grace_minutes != null ? ` · ${t("dash.lateAfter")} ${todayTiming.grace_minutes}m` : ""}</>}
                 </div>
               ) : user?.shift_start && (
                 <div className="mt-2 text-xs font-mono text-muted-foreground">
-                  Shift · <span className="text-foreground">{user.shift_start}</span>{user.shift_end ? ` – ${user.shift_end}` : ""} · Break limit {user.break_max_minutes ?? 60}m
+                  {t("dash.shift")} · <span className="text-foreground">{user.shift_start}</span>{user.shift_end ? ` – ${user.shift_end}` : ""} · {t("dash.breakLimitWord")} {user.break_max_minutes ?? 60}m
                 </div>
               )}
             </div>
             <button onClick={refresh} className="text-xs label-overline flex items-center gap-2 hover:text-foreground" data-testid="refresh-btn">
-              <ArrowsClockwise size={14} weight="bold"/> Refresh
+              <ArrowsClockwise size={14} weight="bold"/> {t("common.refresh")}
             </button>
           </div>
 
@@ -266,19 +288,20 @@ export default function Dashboard() {
                 {notice.body && <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{notice.body}</p>}
                 <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-2">
                   <span>{notice.author_name}</span>
-                  <Link to="/leave" className="underline" data-testid="notice-see-all">See all</Link>
+                  <Link to="/leave" className="underline" data-testid="notice-see-all">{t("dash.seeAll")}</Link>
                 </div>
               </div>
             </div>
           )}
 
-          <div className="mt-6"><AbsentToday heading="Absent today · your branch"/></div>
+          <div className="mt-6"><OfflineBanner detailed/></div>
+          <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
 
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className={`inline-block w-2.5 h-2.5 rounded-full ${onBreak ? "bg-yellow-400" : active ? "bg-[#00E676]" : "bg-[#52525B]"}`} data-testid="duty-indicator"/>
-                <span className="label-overline" data-testid="duty-status">{onBreak ? "ON BREAK" : active ? "ON DUTY" : "OFF DUTY"}</span>
+                <span className="label-overline" data-testid="duty-status">{onBreak ? t("dash.onBreak") : active ? t("dash.onDuty") : t("dash.offDuty")}</span>
                 {livePos && !onBreak && (
                   <span className={`text-[10px] font-mono inline-flex items-center gap-1 ${accClass(livePos.accuracy)}`}>
                     <GpsFix size={12} className="animate-pulse"/> LIVE · {fmtAccuracy(livePos.accuracy)}
@@ -286,24 +309,24 @@ export default function Dashboard() {
                 )}
                 {lateBy > 0 && (
                   <span className="text-[10px] font-mono uppercase tracking-wider bg-[#FF3B30] text-white px-1.5 py-0.5">
-                    LATE BY {lateBy}m
+                    {t("dash.lateBy", { mins: lateBy })}
                   </span>
                 )}
               </div>
               <div className="mt-6 flex items-end gap-6 flex-wrap">
                 <div>
-                  <div className="label-overline mb-1">Elapsed</div>
+                  <div className="label-overline mb-1">{t("dash.elapsed")}</div>
                   <div className="font-mono text-5xl font-semibold tracking-tight" data-testid="elapsed-time">{elapsed}</div>
                 </div>
                 {active && (
                   <div>
-                    <div className="label-overline mb-1">Started</div>
-                    <div className="font-mono text-lg" data-testid="start-time">{fmtTime(active.check_in)}</div>
+                    <div className="label-overline mb-1">{t("dash.started")}</div>
+                    <div className="font-mono text-lg" data-testid="start-time">{fmtTime(active.check_in, locale)}</div>
                   </div>
                 )}
                 {active && (
                   <div>
-                    <div className="label-overline mb-1">Breaks Today</div>
+                    <div className="label-overline mb-1">{t("dash.breaksToday")}</div>
                     <div className="font-mono text-lg" data-testid="break-total">{todayBreakMinutes}m</div>
                   </div>
                 )}
@@ -314,26 +337,26 @@ export default function Dashboard() {
                   <button onClick={() => startCheck("in")} disabled={busy} data-testid="check-in-btn"
                     className="bg-foreground text-background px-6 py-4 inline-flex items-center gap-3 hover:bg-primary disabled:opacity-50 transition-colors">
                     <Camera size={18} weight="bold"/>
-                    <span className="font-medium">Check In</span>
+                    <span className="font-medium">{t("dash.checkIn")}</span>
                   </button>
                 ) : (
                   <>
                     <button onClick={() => startCheck("out")} disabled={busy || onBreak} data-testid="check-out-btn"
                       className="bg-[#FF3B30] text-white px-6 py-4 inline-flex items-center gap-3 hover:bg-[#d93128] disabled:opacity-50 transition-colors">
                       <Camera size={18} weight="bold"/>
-                      <span className="font-medium">Check Out</span>
+                      <span className="font-medium">{t("dash.checkOut")}</span>
                     </button>
                     {!onBreak ? (
                       <button onClick={() => startBreak("start")} disabled={busy} data-testid="break-start-btn"
                         className="border border-border bg-card px-5 py-4 inline-flex items-center gap-2 hover:bg-secondary disabled:opacity-50">
                         <Coffee size={16} weight="bold"/>
-                        <span className="font-medium">Start Break</span>
+                        <span className="font-medium">{t("dash.startBreak")}</span>
                       </button>
                     ) : (
                       <button onClick={() => startBreak("end")} disabled={busy} data-testid="break-end-btn"
                         className="bg-yellow-400 text-black px-5 py-4 inline-flex items-center gap-2 hover:bg-yellow-300 disabled:opacity-50">
                         <ArrowCounterClockwise size={16} weight="bold"/>
-                        <span className="font-medium">End Break · Resume</span>
+                        <span className="font-medium">{t("dash.endBreak")}</span>
                       </button>
                     )}
                   </>
@@ -344,26 +367,34 @@ export default function Dashboard() {
                 <div className="mt-4 text-xs font-mono flex items-center gap-1.5" data-testid="geofence-zone">
                   <MapPin size={13} weight="bold" className={zone ? (zone.inside ? "text-[#00E676]" : "text-[#FF3B30]") : "text-muted-foreground"}/>
                   {fence.field_staff
-                    ? <span className="text-muted-foreground">Field staff · you can punch from anywhere</span>
+                    ? <span className="text-muted-foreground">{t("dash.fieldStaff")}</span>
                     : !fence.branches.length
-                      ? <span className="text-muted-foreground">No branch area set · punch from anywhere</span>
+                      ? <span className="text-muted-foreground">{t("dash.noBranch")}</span>
                       : zone
                         ? zone.inside
-                          ? <span className="text-[#00E676]">Inside {zone.name}</span>
-                          : <span className="text-[#FF3B30]">{Math.round(zone.gap)} m outside {zone.name}</span>
-                        : <span className="text-foreground/80" data-testid="geofence-allowed-branches">You can check in at: {fence.branches.map(b => b.name).join(", ")}</span>}
+                          ? <span className="text-[#00E676]">{t("dash.inside", { name: zone.name })}</span>
+                          : <span className="text-[#FF3B30]">{t("dash.outside", { gap: Math.round(zone.gap), name: zone.name })}</span>
+                        : <span className="text-foreground/80" data-testid="geofence-allowed-branches">{t("dash.canCheckIn", { names: fence.branches.map(b => b.name).join(", ") })}</span>}
                 </div>
               )}
               <p className="mt-3 text-xs text-muted-foreground flex items-start gap-1.5 max-w-md">
                 <WarningCircle size={14} weight="bold" className="mt-0.5 shrink-0"/>
-                <span>Allow camera + <strong>Precise Location</strong>. A selfie is required to check in, check out, start a break and resume. Location tracking pauses during breaks.</span>
+                <span>{t("dash.selfieHint")}</span>
               </p>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-1">
-              <Stat label="Today Sessions" value={todayRecords.length} testid="stat-sessions"/>
-              <Stat label="Net Work Today" value={fmtDuration(todayMinutes)} testid="stat-worked"/>
-              <Stat label="Pings Logged" value={pings.length} testid="stat-pings" full/>
+              <Stat label={t("dash.sessions")} value={todayRecords.length} testid="stat-sessions"/>
+              <Stat label={t("dash.netWork")} value={fmtDuration(todayMinutes)} testid="stat-worked"/>
+              <Stat label={t("dash.pings")} value={pings.length} testid="stat-pings" full/>
+            </div>
+          </div>
+
+          <div className="mt-6 grid lg:grid-cols-2 gap-6 items-start">
+            <VisitLog active={active} acquirePosition={acquirePosition} onLogged={() => refresh()}/>
+            <div className="border border-border bg-card">
+              <div className="p-4 border-b border-border"><span className="label-overline">{t("visit.today")}</span></div>
+              <VisitList visits={visits} onOpenPhoto={(v) => setVisitPhoto({ path: v.photo_path, label: t("visit.title"), record: v, kind: "visit" })}/>
             </div>
           </div>
 
@@ -376,19 +407,19 @@ export default function Dashboard() {
               <div className="p-4 flex items-center justify-between border-b border-border">
                 <div className="flex items-center gap-2">
                   <PathIcon size={16} weight="bold" className="text-primary"/>
-                  <span className="label-overline">Today's Route</span>
+                  <span className="label-overline">{t("dash.route")}</span>
                 </div>
-                <span className="font-mono text-xs text-muted-foreground">{pings.length} POINTS</span>
+                <span className="font-mono text-xs text-muted-foreground">{t("dash.points", { count: pings.length })}</span>
               </div>
               <div className="h-[420px]">
-                {pings.length === 0 ? (
+                {pings.length === 0 && visits.length === 0 ? (
                   <div className="h-full grid place-items-center text-sm text-muted-foreground p-6 text-center">
                     <div>
                       <MapPin size={28} weight="thin" className="mx-auto mb-3 opacity-50"/>
-                      Check in to start tracking your route. Live GPS updates as you move.
+                      {t("dash.noRoute")}
                     </div>
                   </div>
-                ) : <MapView pings={pings}/>}
+                ) : <MapView pings={pings} visits={visits} onOpenVisit={(v) => v.photo_path && setVisitPhoto({ path: v.photo_path, label: t("visit.title"), record: v, kind: "visit" })}/>}
               </div>
             </div>
 
@@ -396,24 +427,25 @@ export default function Dashboard() {
               <div className="p-4 flex items-center justify-between border-b border-border">
                 <div className="flex items-center gap-2">
                   <Clock size={16} weight="bold" className="text-primary"/>
-                  <span className="label-overline">Recent Sessions</span>
+                  <span className="label-overline">{t("dash.recent")}</span>
                 </div>
               </div>
               <div className="divide-y divide-border max-h-[420px] overflow-y-auto" data-testid="history-list">
-                {history.length === 0 && <div className="p-6 text-sm text-muted-foreground">No history yet.</div>}
+                {history.length === 0 && <div className="p-6 text-sm text-muted-foreground">{t("dash.noHistory")}</div>}
                 {history.map(r => (
                   <div key={r.record_id} className="p-4 flex items-center gap-3">
                     <AuthPhoto path={r.check_in_photo_path} className="w-12 h-12 object-cover border border-border"
                       fallback={<div className="w-12 h-12 bg-secondary border border-border"/>}/>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <div className="text-sm font-medium">{fmtDate(r.check_in)}</div>
-                        {r.late_by_minutes > 0 && <span className="text-[9px] font-mono uppercase bg-[#FF3B30]/15 text-[#FF3B30] px-1">+{r.late_by_minutes}m late</span>}
-                        {r.over_break && <span className="text-[9px] font-mono uppercase bg-yellow-500/20 text-yellow-700 px-1">over-break</span>}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="text-sm font-medium">{fmtDate(r.check_in, locale)}</div>
+                        {r.late_by_minutes > 0 && <span className="text-[9px] font-mono uppercase bg-[#FF3B30]/15 text-[#FF3B30] px-1">+{r.late_by_minutes}m</span>}
+                        {r.over_break && <span className="text-[9px] font-mono uppercase bg-yellow-500/20 text-yellow-700 px-1">{t("day.overBreak")}</span>}
+                        {r.offline_synced && <span className="text-[9px] font-medium bg-[#EDE9FE] text-[#5B21B6] px-1">{t("offline.badge")}</span>}
                       </div>
                       <div className="font-mono text-xs text-muted-foreground mt-0.5">
-                        {fmtTime(r.check_in)} → {r.check_out ? fmtTime(r.check_out) : "active"}
-                        {r.total_break_minutes > 0 && <span> · {r.total_break_minutes}m break</span>}
+                        {fmtTime(r.check_in, locale)} → {r.check_out ? fmtTime(r.check_out, locale) : t("dash.active")}
+                        {r.total_break_minutes > 0 && <span> · {r.total_break_minutes}m</span>}
                       </div>
                     </div>
                     <div className="text-right">
@@ -430,22 +462,16 @@ export default function Dashboard() {
 
       <SelfieCapture
         open={faceOpen}
-        title={FACE_COPY[faceMode].title}
-        subtitle={FACE_COPY[faceMode].subtitle}
-        cta={FACE_COPY[faceMode].cta}
+        title={faceCopy[faceMode].title}
+        subtitle={faceCopy[faceMode].subtitle}
+        cta={faceCopy[faceMode].cta}
         onClose={() => { setFaceOpen(false); setPendingGeo(null); }}
         onCapture={handleFaceCapture}
       />
+      <PhotoModal data={visitPhoto} onClose={() => setVisitPhoto(null)}/>
     </div>
   );
 }
-
-const FACE_COPY = {
-  in: { title: "Check-In Selfie", subtitle: "Take a quick selfie to start your duty session.", cta: "Check In" },
-  out: { title: "Check-Out Selfie", subtitle: "Take a quick selfie to end your duty session.", cta: "Check Out" },
-  break_start: { title: "Start break selfie", subtitle: "Take a selfie to start your break. Tracking stays paused until you resume.", cta: "Start Break" },
-  break_end: { title: "Resume duty selfie", subtitle: "Take a selfie to end your break and resume duty.", cta: "Resume" },
-};
 
 const Stat = ({ label, value, testid, full }) => (
   <div className={`p-6 border-b border-border lg:border-b ${full ? "col-span-2 lg:col-span-1" : ""}`}>

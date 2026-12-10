@@ -119,6 +119,10 @@ class CheckRequest(BaseModel):
     lng: float
     accuracy: Optional[float] = None
     image_b64: str
+    # Optional. Online punches omit these and behave exactly as before.
+    client_punch_id: Optional[str] = None
+    client_timestamp: Optional[str] = None
+    offline_sync: bool = False
 
 class RegularizationIn(BaseModel):
     date: str
@@ -138,6 +142,28 @@ class LocationPing(BaseModel):
 class BreakRequest(BaseModel):
     lat: Optional[float] = None
     lng: Optional[float] = None
+    accuracy: Optional[float] = None
+    image_b64: Optional[str] = None
+    client_punch_id: Optional[str] = None
+    client_timestamp: Optional[str] = None
+    offline_sync: bool = False
+
+VISIT_PURPOSES = ("school_visit", "client_meeting", "document_delivery", "bank_errand", "other")
+VISIT_PURPOSE_LABELS = {
+    "school_visit": "School/College Visit",
+    "client_meeting": "Client/Vendor Meeting",
+    "document_delivery": "Document Delivery",
+    "bank_errand": "Bank/Office Errand",
+    "other": "Other",
+}
+
+class VisitIn(BaseModel):
+    place_name: str
+    purpose: Literal["school_visit", "client_meeting", "document_delivery", "bank_errand", "other"]
+    purpose_text: Optional[str] = None
+    note: Optional[str] = None
+    lat: float
+    lng: float
     accuracy: Optional[float] = None
     image_b64: Optional[str] = None
 
@@ -392,7 +418,10 @@ def user_local_today(user: dict) -> str:
     return user_local_now(user).date().isoformat()
 
 def parse_iso(dt_str: str) -> datetime:
-    dt = datetime.fromisoformat(dt_str)
+    raw = (dt_str or "").strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    dt = datetime.fromisoformat(raw)
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 def to_local(dt_str: str, tz_name: str) -> datetime:
@@ -1106,6 +1135,12 @@ async def ensure_indexes():
     await db.chat_reports.create_index("report_id", unique=True)
     await db.chat_reports.create_index([("status", 1), ("created_at", -1)])
     await db.chat_rate_events.create_index([("user_id", 1), ("kind", 1), ("created_at", 1)])
+    await db.visit_logs.create_index("visit_id", unique=True)
+    await db.visit_logs.create_index([("user_id", 1), ("date", 1), ("visited_at", 1)])
+    await db.visit_logs.create_index("date")
+    await db.punch_receipts.create_index("client_punch_id", unique=True)
+    await db.attendance.create_index("check_in_client_punch_id", unique=True, sparse=True)
+    await db.attendance.create_index("check_out_client_punch_id", unique=True, sparse=True)
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
@@ -1292,6 +1327,173 @@ async def work_timing_view(target: dict) -> dict:
         "audit": audit,
     }
 
+# ---------- Offline punch idempotency ----------
+PUNCH_ID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+OFFLINE_MAX_FUTURE = timedelta(minutes=2)
+OFFLINE_MAX_AGE = timedelta(days=7)
+
+def normalize_punch_id(raw: Optional[str]) -> Optional[str]:
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    if not value:
+        return None
+    if not PUNCH_ID_RE.match(value):
+        raise HTTPException(status_code=400, detail="client_punch_id must be a UUID")
+    return value.lower()
+
+def resolve_offline_time(client_timestamp: Optional[str], offline_sync: bool) -> tuple:
+    """(punch_time_utc, offline_synced). Online punches keep server time."""
+    server = now_utc()
+    if not offline_sync:
+        return server, False
+    raw = (client_timestamp or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="client_timestamp is required for an offline punch")
+    try:
+        captured = parse_iso(raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="client_timestamp must be an ISO-8601 date-time") from None
+    if captured > server + OFFLINE_MAX_FUTURE:
+        raise HTTPException(status_code=400, detail="Punch time is too far in the future")
+    if captured < server - OFFLINE_MAX_AGE:
+        raise HTTPException(status_code=400, detail="Punch time is too old to sync")
+    # A phone clock a few seconds ahead must not block the later check-out.
+    if captured > server:
+        captured = server
+    return captured, True
+
+def punch_local_date(user: dict, punched: datetime) -> str:
+    tz = ZoneInfo(user.get("timezone") or DEFAULT_TZ)
+    return punched.astimezone(tz).date().isoformat()
+
+def offline_fields(offline: bool, punched: datetime, synced_at: str) -> dict:
+    if not offline:
+        return {}
+    return {
+        "offline_synced": True,
+        "client_timestamp": punched.isoformat(),
+        "synced_at": synced_at,
+    }
+
+async def load_punch_receipt(user: dict, punch_id: Optional[str], kind: str):
+    if not punch_id:
+        return None
+    existing = await db.punch_receipts.find_one({"client_punch_id": punch_id}, {"_id": 0})
+    if not existing:
+        return None
+    if existing.get("user_id") != user["user_id"] or existing.get("kind") != kind:
+        raise HTTPException(status_code=409, detail="This punch id was already used")
+    if existing.get("result"):
+        return {**existing["result"], "replayed": True}
+    return None
+
+async def save_punch_receipt(user: dict, punch_id: Optional[str], kind: str, result: dict):
+    if not punch_id:
+        return
+    try:
+        await db.punch_receipts.insert_one({
+            "client_punch_id": punch_id,
+            "user_id": user["user_id"],
+            "kind": kind,
+            "result": result,
+            "created_at": now_utc().isoformat(),
+        })
+    except DuplicateKeyError:
+        pass
+
+async def find_attendance_by_punch(user_id: str, field: str, punch_id: str):
+    return await db.attendance.find_one({"user_id": user_id, field: punch_id}, {"_id": 0})
+
+def checkin_result(rec: dict) -> dict:
+    result = {"ok": True, "record_id": rec["record_id"], "late_by_minutes": rec.get("late_by_minutes")}
+    if rec.get("offline_synced") and rec.get("check_in_client_punch_id"):
+        result["offline_synced"] = True
+        result["synced_at"] = rec.get("synced_at")
+        result["client_timestamp"] = rec.get("client_timestamp")
+    return result
+
+def checkout_result(rec: dict) -> dict:
+    result = {
+        "ok": True,
+        "duration_minutes": rec.get("duration_minutes"),
+        "net_work_minutes": rec.get("net_work_minutes"),
+        "over_break": bool(rec.get("over_break")),
+    }
+    if rec.get("check_out_offline_synced"):
+        result["offline_synced"] = True
+        result["synced_at"] = rec.get("check_out_synced_at")
+        result["client_timestamp"] = rec.get("check_out_client_timestamp")
+    return result
+
+async def replay_checkin(user: dict, punch_id: Optional[str]):
+    hit = await load_punch_receipt(user, punch_id, "checkin")
+    if hit:
+        return hit
+    if not punch_id:
+        return None
+    prior = await find_attendance_by_punch(user["user_id"], "check_in_client_punch_id", punch_id)
+    if not prior:
+        return None
+    result = checkin_result(prior)
+    await save_punch_receipt(user, punch_id, "checkin", result)
+    return {**result, "replayed": True}
+
+async def replay_checkout(user: dict, punch_id: Optional[str]):
+    hit = await load_punch_receipt(user, punch_id, "checkout")
+    if hit:
+        return hit
+    if not punch_id:
+        return None
+    prior = await find_attendance_by_punch(user["user_id"], "check_out_client_punch_id", punch_id)
+    if not prior:
+        return None
+    result = checkout_result(prior)
+    await save_punch_receipt(user, punch_id, "checkout", result)
+    return {**result, "replayed": True}
+
+def break_result(brk: dict, end: bool = False) -> dict:
+    result = {"ok": True, "break_id": brk.get("break_id")}
+    if end:
+        result["duration_minutes"] = brk.get("duration_minutes")
+    flag = "end_offline_synced" if end else "start_offline_synced"
+    if brk.get(flag):
+        result["offline_synced"] = True
+        result["synced_at"] = brk.get("end_synced_at" if end else "start_synced_at")
+        result["client_timestamp"] = brk.get("end_client_timestamp" if end else "start_client_timestamp")
+    return result
+
+async def replay_break(user: dict, punch_id: Optional[str], kind: str):
+    hit = await load_punch_receipt(user, punch_id, kind)
+    if hit:
+        return hit
+    if not punch_id:
+        return None
+    field = "start_client_punch_id" if kind == "break_start" else "end_client_punch_id"
+    prior = await db.attendance.find_one(
+        {"user_id": user["user_id"], f"breaks.{field}": punch_id}, {"_id": 0}
+    )
+    if not prior:
+        return None
+    for brk in prior.get("breaks") or []:
+        if brk.get(field) == punch_id:
+            result = break_result(brk, end=kind == "break_end")
+            if kind == "break_end":
+                result["total_break_minutes"] = prior.get("total_break_minutes")
+                result["over_break"] = bool(prior.get("over_break"))
+            await save_punch_receipt(user, punch_id, kind, result)
+            return {**result, "replayed": True}
+    return None
+
+async def note_offline_punch(user: dict, kind: str, punched: datetime, synced_at: str):
+    label = {"checkin": "check-in", "checkout": "check-out", "break_start": "break start", "break_end": "break end"}.get(kind, kind)
+    await log_activity(
+        user, "offline_punch_synced", user.get("name") or user["user_id"],
+        f"{label} captured {punched.isoformat()} synced {synced_at}",
+    )
+
 # ---------- Attendance ----------
 def require_selfie(image_b64: str, detail: Optional[str] = None):
     raw = (image_b64 or "").split(",", 1)[-1]
@@ -1319,7 +1521,13 @@ def break_cap_crossed(previous: int, total: int, cap: int, already_notified: boo
 
 @api_router.post("/attendance/checkin")
 async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)):
+    punch_id = normalize_punch_id(payload.client_punch_id)
+    replay = await replay_checkin(user, punch_id)
+    if replay:
+        return replay
     require_selfie(payload.image_b64)
+    punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
+    synced_at = now_utc().isoformat()
 
     active = await db.attendance.find_one(
         {"user_id": user["user_id"], "check_out": None}, {"_id": 0},
@@ -1329,8 +1537,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         raise HTTPException(status_code=400, detail="Already checked in")
     branch = await enforce_geofence(user, payload.lat, payload.lng, payload.accuracy, "in")
 
-    today = user_local_today(user)
-    punched = now_utc()
+    today = punch_local_date(user, punched)
     check_in_iso = punched.isoformat()
     timing = await timing_for_user(user, ddate.fromisoformat(today))
     if timing.uses_schedule:
@@ -1355,8 +1562,17 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         "total_break_minutes": 0,
         "on_break": False,
         "late_by_minutes": late_by,
+        **offline_fields(offline, punched, synced_at),
     }
-    await db.attendance.insert_one(doc)
+    if punch_id:
+        doc["check_in_client_punch_id"] = punch_id
+    try:
+        await db.attendance.insert_one(doc)
+    except DuplicateKeyError:
+        replay = await replay_checkin(user, punch_id)
+        if replay:
+            return replay
+        raise
     await db.locations.insert_one({
         "ping_id": f"ping_{uuid.uuid4().hex[:12]}",
         "user_id": user["user_id"],
@@ -1367,11 +1583,24 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         "accuracy": payload.accuracy,
         "timestamp": check_in_iso,
     })
-    return {"ok": True, "record_id": record_id, "late_by_minutes": late_by}
+    result = {"ok": True, "record_id": record_id, "late_by_minutes": late_by}
+    if offline:
+        result["offline_synced"] = True
+        result["synced_at"] = synced_at
+        result["client_timestamp"] = check_in_iso
+        await note_offline_punch(user, "checkin", punched, synced_at)
+    await save_punch_receipt(user, punch_id, "checkin", result)
+    return result
 
 @api_router.post("/attendance/checkout")
 async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user)):
+    punch_id = normalize_punch_id(payload.client_punch_id)
+    replay = await replay_checkout(user, punch_id)
+    if replay:
+        return replay
     require_selfie(payload.image_b64)
+    punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
+    synced_at = now_utc().isoformat()
 
     active = await db.attendance.find_one(
         {"user_id": user["user_id"], "check_out": None}, {"_id": 0},
@@ -1381,13 +1610,13 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         raise HTTPException(status_code=400, detail="No active check-in")
     if active.get("on_break"):
         raise HTTPException(status_code=400, detail="You are currently on break. End break before checking out.")
+    check_in_dt = parse_iso(active["check_in"])
+    if punched < check_in_dt:
+        raise HTTPException(status_code=400, detail="Punch time is before check-in")
     branch = await enforce_geofence(user, payload.lat, payload.lng, payload.accuracy, "out")
 
     photo_path = upload_face_image(user["user_id"], payload.image_b64, "checkout")
-    check_in_dt = datetime.fromisoformat(active["check_in"])
-    if check_in_dt.tzinfo is None:
-        check_in_dt = check_in_dt.replace(tzinfo=timezone.utc)
-    out_dt = now_utc()
+    out_dt = punched
     tz_name = user.get("timezone") or DEFAULT_TZ
     day = ddate.fromisoformat(active["date"]) if active.get("date") else user_local_now(user).date()
     timing = await timing_for_user(user, day)
@@ -1402,26 +1631,37 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
     break_max = int(break_max_raw) if break_max_raw is not None else 60
     over_break = break_minutes > break_max
 
-    await db.attendance.update_one(
-        {"record_id": active["record_id"]},
-        {"$set": {
-            "check_out": out_dt.isoformat(),
-            "check_out_lat": payload.lat,
-            "check_out_lng": payload.lng,
-            "check_out_accuracy": payload.accuracy,
-            "check_out_photo_path": photo_path,
-            "check_out_branch": branch,
-            "status": "off_duty",
-            "duration_minutes": total_minutes,
-            "net_work_minutes": net_minutes,
-            "overtime_minutes": calc["overtime_minutes"],
-            "over_cap": calc["over_cap"],
-            "auto_closed": auto_closed,
-            "auto_close_reason": "missed checkout (checked out on a later day)" if auto_closed else None,
-            "over_break": over_break,
-            **({"early_by_minutes": early_minutes(out_dt, day, timing, tz_name)} if timing.uses_schedule else {}),
-        }}
-    )
+    updates = {
+        "check_out": out_dt.isoformat(),
+        "check_out_lat": payload.lat,
+        "check_out_lng": payload.lng,
+        "check_out_accuracy": payload.accuracy,
+        "check_out_photo_path": photo_path,
+        "check_out_branch": branch,
+        "status": "off_duty",
+        "duration_minutes": total_minutes,
+        "net_work_minutes": net_minutes,
+        "overtime_minutes": calc["overtime_minutes"],
+        "over_cap": calc["over_cap"],
+        "auto_closed": auto_closed,
+        "auto_close_reason": "missed checkout (checked out on a later day)" if auto_closed else None,
+        "over_break": over_break,
+        **({"early_by_minutes": early_minutes(out_dt, day, timing, tz_name)} if timing.uses_schedule else {}),
+    }
+    if punch_id:
+        updates["check_out_client_punch_id"] = punch_id
+    if offline:
+        updates["offline_synced"] = True
+        updates["check_out_offline_synced"] = True
+        updates["check_out_client_timestamp"] = punched.isoformat()
+        updates["check_out_synced_at"] = synced_at
+    filt = {"record_id": active["record_id"], "check_out": None}
+    res = await db.attendance.update_one(filt, {"$set": updates})
+    if res is not None and res.modified_count == 0:
+        replay = await replay_checkout(user, punch_id)
+        if replay:
+            return replay
+        raise HTTPException(status_code=400, detail="No active check-in")
     await db.locations.insert_one({
         "ping_id": f"ping_{uuid.uuid4().hex[:12]}",
         "user_id": user["user_id"],
@@ -1433,7 +1673,14 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         "timestamp": out_dt.isoformat(),
     })
     await resolve_alerts({"record_id": active["record_id"], "resolved_at": None}, out_dt.isoformat(), "checked out")
-    return {"ok": True, "duration_minutes": total_minutes, "net_work_minutes": net_minutes, "over_break": over_break}
+    result = {"ok": True, "duration_minutes": total_minutes, "net_work_minutes": net_minutes, "over_break": over_break}
+    if offline:
+        result["offline_synced"] = True
+        result["synced_at"] = synced_at
+        result["client_timestamp"] = punched.isoformat()
+        await note_offline_punch(user, "checkout", punched, synced_at)
+    await save_punch_receipt(user, punch_id, "checkout", result)
+    return result
 
 # ---------- Breaks ----------
 async def notify_over_break(user: dict, total: int, cap: int):
@@ -1479,6 +1726,10 @@ async def notify_over_break_safe(user: dict, total: int, cap: int):
 
 @api_router.post("/attendance/break/start")
 async def break_start(payload: BreakRequest, user: dict = Depends(get_current_user)):
+    punch_id = normalize_punch_id(payload.client_punch_id)
+    replay = await replay_break(user, punch_id, "break_start")
+    if replay:
+        return replay
     active = await db.attendance.find_one(
         {"user_id": user["user_id"], "check_out": None}, {"_id": 0},
         sort=[("check_in", -1)]
@@ -1488,12 +1739,16 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
     if active.get("on_break"):
         raise HTTPException(status_code=400, detail="Already on break")
     require_break_proof(payload)
+    punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
+    if punched < parse_iso(active["check_in"]):
+        raise HTTPException(status_code=400, detail="Punch time is before check-in")
+    synced_at = now_utc().isoformat()
 
     photo_path = upload_face_image(user["user_id"], payload.image_b64, "break_start")
     break_id = f"brk_{uuid.uuid4().hex[:10]}"
     brk = {
         "break_id": break_id,
-        "start": now_utc().isoformat(),
+        "start": punched.isoformat(),
         "end": None,
         "duration_minutes": None,
         "start_lat": payload.lat,
@@ -1505,14 +1760,39 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         "end_accuracy": None,
         "end_photo_path": None,
     }
-    await db.attendance.update_one(
-        {"record_id": active["record_id"]},
-        {"$push": {"breaks": brk}, "$set": {"on_break": True}}
+    if punch_id:
+        brk["start_client_punch_id"] = punch_id
+    if offline:
+        brk["start_offline_synced"] = True
+        brk["start_client_timestamp"] = punched.isoformat()
+        brk["start_synced_at"] = synced_at
+    sets = {"on_break": True}
+    if offline:
+        sets["offline_synced"] = True
+    res = await db.attendance.update_one(
+        {"record_id": active["record_id"], "on_break": {"$ne": True}, "check_out": None},
+        {"$push": {"breaks": brk}, "$set": sets},
     )
-    return {"ok": True, "break_id": break_id}
+    if res is not None and res.modified_count == 0:
+        replay = await replay_break(user, punch_id, "break_start")
+        if replay:
+            return replay
+        raise HTTPException(status_code=400, detail="Already on break")
+    result = {"ok": True, "break_id": break_id}
+    if offline:
+        result["offline_synced"] = True
+        result["synced_at"] = synced_at
+        result["client_timestamp"] = punched.isoformat()
+        await note_offline_punch(user, "break_start", punched, synced_at)
+    await save_punch_receipt(user, punch_id, "break_start", result)
+    return result
 
 @api_router.post("/attendance/break/end")
 async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user)):
+    punch_id = normalize_punch_id(payload.client_punch_id)
+    replay = await replay_break(user, punch_id, "break_end")
+    if replay:
+        return replay
     active = await db.attendance.find_one(
         {"user_id": user["user_id"], "check_out": None}, {"_id": 0},
         sort=[("check_in", -1)]
@@ -1534,12 +1814,14 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     if last is None:
         raise HTTPException(status_code=400, detail="No open break")
     require_break_proof(payload)
+    punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
+    synced_at = now_utc().isoformat()
 
     photo_path = upload_face_image(user["user_id"], payload.image_b64, "break_end")
-    start_dt = datetime.fromisoformat(breaks[last]["start"])
-    if start_dt.tzinfo is None:
-        start_dt = start_dt.replace(tzinfo=timezone.utc)
-    end_dt = now_utc()
+    start_dt = parse_iso(breaks[last]["start"])
+    if punched < start_dt:
+        raise HTTPException(status_code=400, detail="Punch time is before the break started")
+    end_dt = punched
     mins = int((end_dt - start_dt).total_seconds() // 60)
 
     breaks[last]["end"] = end_dt.isoformat()
@@ -1548,6 +1830,12 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     breaks[last]["end_accuracy"] = payload.accuracy
     breaks[last]["end_photo_path"] = photo_path
     breaks[last]["duration_minutes"] = mins
+    if punch_id:
+        breaks[last]["end_client_punch_id"] = punch_id
+    if offline:
+        breaks[last]["end_offline_synced"] = True
+        breaks[last]["end_client_timestamp"] = punched.isoformat()
+        breaks[last]["end_synced_at"] = synced_at
     total = sum((b.get("duration_minutes") or 0) for b in breaks)
     previous = int(active.get("total_break_minutes") or 0)
     cap = break_cap_minutes(user)
@@ -1556,10 +1844,27 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     updates = {"breaks": breaks, "on_break": False, "total_break_minutes": total, "over_break": over}
     if notify:
         updates["over_break_notified"] = True
-    await db.attendance.update_one({"record_id": active["record_id"]}, {"$set": updates})
+    if offline:
+        updates["offline_synced"] = True
+    res = await db.attendance.update_one(
+        {"record_id": active["record_id"], "on_break": True, "check_out": None},
+        {"$set": updates},
+    )
+    if res is not None and res.modified_count == 0:
+        replay = await replay_break(user, punch_id, "break_end")
+        if replay:
+            return replay
+        raise HTTPException(status_code=400, detail="Not currently on break")
     if notify:
         await notify_over_break_safe(user, total, cap)
-    return {"ok": True, "duration_minutes": mins, "total_break_minutes": total, "over_break": over}
+    result = {"ok": True, "duration_minutes": mins, "total_break_minutes": total, "over_break": over, "break_id": breaks[last].get("break_id")}
+    if offline:
+        result["offline_synced"] = True
+        result["synced_at"] = synced_at
+        result["client_timestamp"] = punched.isoformat()
+        await note_offline_punch(user, "break_end", punched, synced_at)
+    await save_punch_receipt(user, punch_id, "break_end", result)
+    return result
 
 @api_router.get("/attendance/geofence")
 async def my_geofence(user: dict = Depends(get_current_user)):
@@ -1624,6 +1929,134 @@ async def location_today(user: dict = Depends(get_current_user), date: Optional[
         {"user_id": user["user_id"], "date": d}, {"_id": 0}
     ).sort("timestamp", 1).to_list(5000)
     return {"date": d, "pings": pings}
+
+# ---------- Visit logs ----------
+def _clip(value: Optional[str], limit: int) -> str:
+    return (value or "").strip()[:limit]
+
+def public_visit(doc: dict) -> dict:
+    purpose = doc.get("purpose") or "other"
+    return {
+        "visit_id": doc.get("visit_id"),
+        "user_id": doc.get("user_id"),
+        "date": doc.get("date"),
+        "place_name": doc.get("place_name") or "",
+        "purpose": purpose,
+        "purpose_label": VISIT_PURPOSE_LABELS.get(purpose, purpose),
+        "purpose_text": doc.get("purpose_text") or "",
+        "note": doc.get("note") or "",
+        "lat": doc.get("lat"),
+        "lng": doc.get("lng"),
+        "accuracy": doc.get("accuracy"),
+        "photo_path": doc.get("photo_path"),
+        "visited_at": doc.get("visited_at"),
+        "record_id": doc.get("record_id"),
+    }
+
+def optional_visit_photo(user_id: str, image_b64: Optional[str]) -> Optional[str]:
+    if image_b64 is None or not str(image_b64).strip():
+        return None
+    raw = str(image_b64).split(",", 1)[-1].strip()
+    if len(raw) < 100:
+        raise HTTPException(status_code=400, detail="Photo could not be read")
+    if len(raw) > 6_000_000:
+        raise HTTPException(status_code=400, detail="Photo is too large")
+    return upload_face_image(user_id, image_b64, "visit")
+
+async def visits_for(user_id: str, day: str) -> list:
+    rows = await db.visit_logs.find(
+        {"user_id": user_id, "date": day}, {"_id": 0}
+    ).sort("visited_at", 1).to_list(200)
+    return [public_visit(row) for row in rows]
+
+@api_router.post("/visits")
+async def create_visit(payload: VisitIn, user: dict = Depends(get_current_user)):
+    """Checked-in staff, including field staff, log a stop on today's route."""
+    place = _clip(payload.place_name, 120)
+    if len(place) < 2:
+        raise HTTPException(status_code=400, detail="Place name is required")
+    if payload.purpose not in VISIT_PURPOSES:
+        raise HTTPException(status_code=400, detail="Choose a purpose")
+    detail = _clip(payload.purpose_text, 160)
+    if payload.purpose == "other" and len(detail) < 2:
+        raise HTTPException(status_code=400, detail="Describe the other purpose")
+    note = _clip(payload.note, 500)
+    if not (-90 <= payload.lat <= 90) or not (-180 <= payload.lng <= 180):
+        raise HTTPException(status_code=400, detail="A GPS location is required")
+    active = await db.attendance.find_one(
+        {"user_id": user["user_id"], "check_out": None}, {"_id": 0, "record_id": 1, "date": 1},
+        sort=[("check_in", -1)],
+    )
+    if not active:
+        raise HTTPException(status_code=400, detail="Check in before logging a visit")
+    photo_path = optional_visit_photo(user["user_id"], payload.image_b64)
+    visited = now_utc()
+    doc = {
+        "visit_id": f"vis_{uuid.uuid4().hex[:12]}",
+        "user_id": user["user_id"],
+        "record_id": active["record_id"],
+        "date": punch_local_date(user, visited),
+        "place_name": place,
+        "purpose": payload.purpose,
+        "purpose_text": detail,
+        "note": note,
+        "lat": payload.lat,
+        "lng": payload.lng,
+        "accuracy": payload.accuracy,
+        "photo_path": photo_path,
+        "visited_at": visited.isoformat(),
+        "created_at": visited.isoformat(),
+    }
+    await db.visit_logs.insert_one(doc)
+    await log_activity(user, "visit_logged", user.get("name") or user["user_id"], f"{place} · {VISIT_PURPOSE_LABELS.get(payload.purpose, payload.purpose)}")
+    doc.pop("_id", None)
+    return {"ok": True, "visit": public_visit(doc)}
+
+@api_router.get("/visits/me")
+async def my_visits(date: Optional[str] = None, user: dict = Depends(get_current_user)):
+    if date:
+        try:
+            ddate.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Use a YYYY-MM-DD date") from None
+        day = date
+    else:
+        day = user_local_today(user)
+    return {"date": day, "visits": await visits_for(user["user_id"], day)}
+
+@api_router.get("/admin/visits")
+async def admin_visits(date: Optional[str] = None, user_id: Optional[str] = None, user: dict = Depends(require_manager)):
+    if date:
+        try:
+            ddate.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Use a YYYY-MM-DD date") from None
+        day = date
+    else:
+        day = user_local_today(user)
+    if user_id:
+        await ensure_in_scope(user, user_id)
+        query = {"user_id": user_id, "date": day}
+    else:
+        ids = await scoped_user_ids(user)
+        query = {"date": day, **user_filter(ids)}
+    rows = await db.visit_logs.find(query, {"_id": 0}).sort("visited_at", 1).to_list(2000)
+    people = {}
+    if rows:
+        found = await db.users.find(
+            {"user_id": {"$in": list({r["user_id"] for r in rows})}},
+            {"_id": 0, "user_id": 1, "name": 1, "email": 1, "site": 1},
+        ).to_list(1000)
+        people = {p["user_id"]: p for p in found}
+    visits = []
+    for row in rows:
+        person = people.get(row["user_id"], {})
+        item = public_visit(row)
+        item["name"] = person.get("name") or ""
+        item["email"] = person.get("email") or ""
+        item["site"] = person.get("site") or ""
+        visits.append(item)
+    return {"date": day, "visits": visits}
 
 # ---------- Admin ----------
 async def close_session(rec: dict, u: dict, close_at: datetime, reason: str, extra: Optional[dict] = None, notify: bool = False):
@@ -2007,7 +2440,8 @@ async def admin_employee_route(user_id: str, date: Optional[str] = None, user: d
     attendance = await db.attendance.find(
         {"user_id": user_id, "date": d}, {"_id": 0}
     ).sort("check_in", 1).to_list(100)
-    return {"employee": emp, "date": d, "pings": pings, "attendance": attendance}
+    visits = await visits_for(user_id, d)
+    return {"employee": emp, "date": d, "pings": pings, "attendance": attendance, "visits": visits}
 
 @api_router.get("/admin/attendance")
 async def admin_attendance(date: Optional[str] = None, user: dict = Depends(require_manager)):
@@ -4259,7 +4693,9 @@ SESSION_KEYS = ("record_id", "check_in", "check_out", "net_work_minutes", "durat
                 "check_in_branch", "check_out_branch", "status",
                 "check_in_photo_path", "check_out_photo_path", "photos_purged_at",
                 "check_in_lat", "check_in_lng", "check_in_accuracy",
-                "check_out_lat", "check_out_lng", "check_out_accuracy")
+                "check_out_lat", "check_out_lng", "check_out_accuracy",
+                "offline_synced", "synced_at", "client_timestamp",
+                "check_out_offline_synced", "check_out_synced_at", "check_out_client_timestamp")
 
 async def build_calendar(u: dict, month: str) -> dict:
     await auto_close_stale_sessions()
@@ -4281,6 +4717,11 @@ async def build_calendar(u: dict, month: str) -> dict:
             cur += timedelta(days=1)
     regs = {r["date"]: r for r in await db.regularizations.find(
         {"user_id": uid, "date": {"$gte": f, "$lte": t}}, {"_id": 0}).sort("created_at", 1).to_list(500)}
+    visits_by_date: dict = {}
+    for visit in await db.visit_logs.find(
+        {"user_id": uid, "date": {"$gte": f, "$lte": t}}, {"_id": 0}
+    ).sort("visited_at", 1).to_list(1000):
+        visits_by_date.setdefault(visit.get("date"), []).append(public_visit(visit))
     prof = await db.employee_profiles.find_one({"user_id": uid}, {"_id": 0, "date_of_joining": 1}) or {}
     jd = prof.get("date_of_joining") or (u.get("created_at") or "")[:10] or None
     has_shift = bool(u.get("shift_start"))
@@ -4332,7 +4773,8 @@ async def build_calendar(u: dict, month: str) -> dict:
             }
         days.append({"date": d, "status": status, "sessions": sess, "net_work_minutes": net,
                      "holiday": hols.get(d), "leave": leave_view,
-                     "regularization": regs.get(d), "timing": shown})
+                     "regularization": regs.get(d), "timing": shown,
+                     "visits": visits_by_date.get(d, [])})
         cur += timedelta(days=1)
     summary = await month_summary_for(u, month)
     return {"month": month, "today": today_d.isoformat(), "days": days, "counts": counts,

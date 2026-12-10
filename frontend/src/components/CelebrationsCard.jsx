@@ -4,6 +4,7 @@ import WishDialog from "@/components/WishDialog";
 import { api } from "@/lib/api";
 import AuthPhoto from "@/components/AuthPhoto";
 import { Cake, Heart, Briefcase, Confetti, HandHeart, CheckCircle, ChatsCircle } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -24,6 +25,7 @@ const caption = (c) => {
 };
 
 export default function CelebrationsCard() {
+  const { t } = useI18n();
   const [items, setItems] = useState(null);
   const [wishing, setWishing] = useState(null);
   useEffect(() => {
@@ -43,8 +45,8 @@ export default function CelebrationsCard() {
     <div className="mt-6 border border-border bg-card" data-testid="celebrations-card">
       <div className="p-4 border-b border-border flex items-center gap-2">
         <Confetti size={16} weight="bold" className="text-primary"/>
-        <span className="label-overline">Celebrations</span>
-        <span className="font-mono text-xs text-muted-foreground">this week</span>
+        <span className="label-overline">{t("celeb.title")}</span>
+        <span className="font-mono text-xs text-muted-foreground">{t("celeb.week")}</span>
       </div>
       {today.length > 0 && (
         <div className="p-4 grid sm:grid-cols-2 gap-3 border-b border-border bg-[#0047FF]/5" data-testid="celebrations-today">
@@ -62,23 +64,26 @@ export default function CelebrationsCard() {
 }
 
 function WishAction({ c, onWish }) {
+  const { t } = useI18n();
   const cls = "text-[10px] label-overline inline-flex items-center gap-1 shrink-0";
   if (c.is_me) {
     if (!c.wish_count) return null;
-    return <Link to="/wishes" className={`${cls} text-primary hover:underline`} data-testid={`celebration-wishes-${c.kind}`}><ChatsCircle size={12} weight="bold"/> {c.wish_count} WISH{c.wish_count > 1 ? "ES" : ""}</Link>;
+    return <Link to="/wishes" className={`${cls} text-primary hover:underline`} data-testid={`celebration-wishes-${c.kind}`}><ChatsCircle size={12} weight="bold"/> {c.wish_count > 1 ? t("celeb.wishesPlural", { count: c.wish_count }) : t("celeb.wishes", { count: c.wish_count })}</Link>;
   }
   if (c.my_wish_id) {
-    return <Link to={`/wishes?open=${c.my_wish_id}`} className={`${cls} text-[#00A86B]`} data-testid={`celebration-wished-${c.user_id}-${c.kind}`}><CheckCircle size={12} weight="fill"/> WISHED</Link>;
+    return <Link to={`/wishes?open=${c.my_wish_id}`} className={`${cls} text-[#00A86B]`} data-testid={`celebration-wished-${c.user_id}-${c.kind}`}><CheckCircle size={12} weight="fill"/> {t("celeb.wished")}</Link>;
   }
   if (c.days_away > 0) return null;
   return (
     <button onClick={() => onWish(c)} className={`${cls} border border-border px-2 py-1 hover:border-primary hover:text-primary`} data-testid={`celebration-wish-${c.user_id}-${c.kind}`}>
-      <HandHeart size={12} weight="bold"/> WISH
+      <HandHeart size={12} weight="bold"/> {t("celeb.wish")}
     </button>
   );
 }
 
 function Person({ c, big, onWish }) {
+  const { t, locale } = useI18n();
+  const kindLabel = t(c.kind === "birthday" ? "kind.birthday" : c.kind === "wedding_anniversary" ? "kind.wedding" : "kind.work");
   const { icon: Icon, color } = KIND[c.kind];
   const size = big ? "w-12 h-12" : "w-9 h-9";
   return (
@@ -92,12 +97,12 @@ function Person({ c, big, onWish }) {
       </div>
       <div className="min-w-0 flex-1">
         <div className={`${big ? "text-base" : "text-sm"} font-medium truncate`}>
-          {c.is_me && c.days_away === 0 ? (c.kind === "birthday" ? "Happy birthday, you!" : `Happy anniversary, ${c.name?.split(" ")[0]}!`) : c.is_me ? "You" : c.name}
+          {c.is_me && c.days_away === 0 ? (c.kind === "birthday" ? t("celeb.happyBday") : t("celeb.happyAnn", { name: c.name?.split(" ")[0] })) : c.is_me ? t("celeb.you") : c.name}
         </div>
-        <div className="text-xs text-muted-foreground truncate">{caption(c)}{c.site ? ` · ${c.site}` : ""}</div>
+        <div className="text-xs text-muted-foreground truncate">{c.kind === "birthday" ? kindLabel : t("celeb.years", { years: c.years, label: kindLabel })}{c.site ? ` · ${c.site}` : ""}</div>
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">
-        <div className={`text-[10px] font-mono uppercase tracking-wider ${c.days_away === 0 ? "text-primary font-semibold" : "text-muted-foreground"}`}>{when(c)}</div>
+        <div className={`text-[10px] font-mono ${c.days_away === 0 ? "text-primary font-semibold" : "text-muted-foreground"}`}>{c.days_away === 0 ? t("common.today") : c.days_away === 1 ? t("common.tomorrow") : new Date(c.date + "T00:00:00").toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })}</div>
         <WishAction c={c} onWish={onWish}/>
       </div>
     </div>

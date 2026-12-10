@@ -7,6 +7,7 @@ import AuthPhoto from "@/components/AuthPhoto";
 import ChatNotice from "@/components/ChatNotice";
 import { resizeChatPhoto } from "@/lib/chatPhoto";
 import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle, ImageSquare, Prohibit } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -27,6 +28,7 @@ const preview = (item) => {
 
 export default function WishesPage() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const params = new URLSearchParams(window.location.search);
   const withUser = params.get("with");
   const [items, setItems] = useState(null);
@@ -95,19 +97,19 @@ export default function WishesPage() {
     <div className="min-h-screen bg-background">
       <AppHeader/>
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="wishes-page">
-        <div className="label-overline">Private</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">Wishes</h1>
-        <p className="text-sm text-muted-foreground mt-2 max-w-xl">Wishes and direct messages live in the same inbox.</p>
+        <div className="label-overline">{t("wish.overline")}</div>
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("wish.title")}</h1>
+        <p className="text-sm text-muted-foreground mt-2 max-w-xl">{t("wish.intro")}</p>
         <ChatNotice className="mt-2 max-w-xl"/>
         {meta.chat_enabled === false && (
-          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-company-off">Chat is turned off for the company.</p>
+          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-company-off">{t("wish.companyOff")}</p>
         )}
         {meta.chat_disabled && (
-          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-account-off">Chat is turned off for your account. You can still read what's here.</p>
+          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-account-off">{t("wish.accountOff")}</p>
         )}
-        {!items ? <div className="mt-8 text-sm text-muted-foreground">Loading…</div> : items.length === 0 ? (
+        {!items ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : items.length === 0 ? (
           <div className="mt-8 border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="wishes-empty">
-            No conversations yet. Wish a teammate from the home screen, or message someone from People.
+            {t("wish.empty")}
           </div>
         ) : (
           <div className="mt-8 grid md:grid-cols-[320px_1fr] gap-6 items-start">
@@ -119,7 +121,7 @@ export default function WishesPage() {
             {thread ? (
               <Thread key={openId} thread={thread} me={user?.user_id} onChanged={() => { loadList(); setTick(value => value + 1); }}/>
             ) : (
-              <div className="border border-border bg-card p-8 text-sm text-muted-foreground hidden md:block">Pick a conversation.</div>
+              <div className="border border-border bg-card p-8 text-sm text-muted-foreground hidden md:block">{t("wish.pick")}</div>
             )}
           </div>
         )}
@@ -129,15 +131,18 @@ export default function WishesPage() {
 }
 
 function ThreadRow({ item, active, onClick }) {
+  const { t } = useI18n();
+  const kindKey = item.kind === "birthday" ? "kind.birthday" : item.kind === "wedding_anniversary" ? "kind.wedding" : item.kind === "work_anniversary" ? "kind.work" : "";
   const id = threadId(item);
   const direct = item.thread_type === "direct";
-  const meta = KIND[item.kind] || { label: "Message", icon: ChatsCircle, color: "#111111" };
+  const meta = KIND[item.kind] || { label: t("wish.message"), icon: ChatsCircle, color: "#111111" };
   const Icon = direct ? ChatsCircle : meta.icon;
   const color = direct ? "#0047FF" : meta.color;
-  const other = direct ? (item.other_name || "Conversation") : (item.direction === "received" ? item.from_name : item.to_name);
+  const other = direct ? (item.other_name || t("wish.conversation")) : (item.direction === "received" ? item.from_name : item.to_name);
+  const label = kindKey ? t(kindKey) : meta.label;
   const subtitle = direct
-    ? "Direct message"
-    : (item.direction === "received" ? `Wished you · ${meta.label}` : `You wished · ${meta.label}`);
+    ? t("wish.direct")
+    : (item.direction === "received" ? t("wish.wishedYou", { label }) : t("wish.youWished", { label }));
   return (
     <button onClick={onClick} data-testid={`wish-thread-${id}`}
       className={`w-full text-left p-3 flex items-start gap-3 transition-colors ${active ? "bg-secondary" : "hover:bg-secondary/50"}`}>
@@ -155,6 +160,7 @@ function ThreadRow({ item, active, onClick }) {
 }
 
 function Thread({ thread, me, onChanged }) {
+  const { t } = useI18n();
   const [msg, setMsg] = useState("");
   const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -170,7 +176,7 @@ function Thread({ thread, me, onChanged }) {
     e.target.value = "";
     if (!file) return;
     try { setPhoto(await resizeChatPhoto(file)); }
-    catch (err) { toast.error(err.message || "Could not use that photo"); }
+    catch (err) { toast.error(err.message || t("wish.photoFail")); }
   };
   const send = async () => {
     if (!msg.trim() && !photo) return;
@@ -180,23 +186,23 @@ function Thread({ thread, me, onChanged }) {
       setMsg("");
       setPhoto(null);
       onChanged();
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("wish.sendFail")); }
     finally { setBusy(false); }
   };
   const toggleBlock = async () => {
     try {
       if (thread.blocked_by_me) {
         await api.delete(`/chat/blocks/${thread.other_user_id}`);
-        toast.success("Unblocked");
+        toast.success(t("wish.unblocked"));
       } else {
         await api.post("/chat/blocks", { user_id: thread.other_user_id });
-        toast.success("Blocked. You can still read what's already here.");
+        toast.success(t("wish.blocked"));
       }
       onChanged();
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not update the block"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("wish.blockFail")); }
   };
   const report = async () => {
-    if (!reason.trim()) return toast.error("Say why you're reporting this");
+    if (!reason.trim()) return toast.error(t("wish.reportNeed"));
     const message_ids = Object.keys(picked).filter(id => picked[id]);
     setBusy(true);
     try {
@@ -205,11 +211,11 @@ function Thread({ thread, me, onChanged }) {
         reason,
         ...(message_ids.length ? { message_ids } : {}),
       });
-      toast.success("Report sent to the admin");
+      toast.success(t("wish.reportSent"));
       setReporting(false);
       setReason("");
       setPicked({});
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not send the report"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("wish.reportFail")); }
     finally { setBusy(false); }
   };
 
@@ -229,13 +235,13 @@ function Thread({ thread, me, onChanged }) {
         )}
         <span className="ml-auto flex items-center gap-2">
           {thread.blocked_by_me ? (
-            <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1" data-testid="chat-unblock-btn">Unblock</button>
+            <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1" data-testid="chat-unblock-btn">{t("wish.unblock")}</button>
           ) : (
             <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1" data-testid="chat-block-btn">
-              <Prohibit size={12} weight="bold"/> Block
+              <Prohibit size={12} weight="bold"/> {t("wish.block")}
             </button>
           )}
-          <button type="button" onClick={() => setReporting(open => !open)} className="text-[11px] border border-border px-2 py-1" data-testid="chat-report-btn">Report</button>
+          <button type="button" onClick={() => setReporting(open => !open)} className="text-[11px] border border-border px-2 py-1" data-testid="chat-report-btn">{t("wish.report")}</button>
         </span>
       </div>
       <div className="p-4 space-y-3 max-h-[420px] overflow-y-auto">
@@ -249,11 +255,11 @@ function Thread({ thread, me, onChanged }) {
                   <AuthPhoto path={m.photo_path} alt="Chat photo" className="max-w-full max-h-64 object-contain mb-2 bg-background"/>
                 )}
                 {!!(m.message || m.body) && <div className="whitespace-pre-wrap break-words">{m.message || m.body}</div>}
-                <div className={`text-[10px] mt-1 font-mono ${mine ? "opacity-60" : "text-muted-foreground"}`}>{mine ? "You" : m.from_name} · {fmtWhen(m.created_at)}</div>
+                <div className={`text-[10px] mt-1 font-mono ${mine ? "opacity-60" : "text-muted-foreground"}`}>{mine ? t("common.you") : m.from_name} · {fmtWhen(m.created_at)}</div>
                 {reporting && (
                   <label className={`mt-1 flex items-center gap-1 text-[10px] ${mine ? "opacity-80" : "text-muted-foreground"}`}>
                     <input type="checkbox" checked={!!picked[id]} onChange={() => setPicked(prev => ({ ...prev, [id]: !prev[id] }))}/>
-                    Include in report
+                    {t("wish.include")}
                   </label>
                 )}
               </div>
@@ -266,27 +272,27 @@ function Thread({ thread, me, onChanged }) {
         <ChatNotice/>
         {reporting && (
           <div className="flex gap-2" data-testid="chat-report-form">
-            <input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="Why are you reporting this?"
+            <input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder={t("wish.why")}
               className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="chat-report-reason"/>
-            <button type="button" onClick={report} disabled={busy} className="border border-border px-3 py-2 text-sm" data-testid="chat-report-send">Send report</button>
+            <button type="button" onClick={report} disabled={busy} className="border border-border px-3 py-2 text-sm" data-testid="chat-report-send">{t("wish.sendReport")}</button>
           </div>
         )}
         {thread.can_send ? (
           <div className="flex gap-2 items-center">
             <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onFile}/>
-            <button type="button" onClick={() => fileRef.current?.click()} className="border border-border px-2 py-2" data-testid="chat-photo-btn" title="Attach a photo">
+            <button type="button" onClick={() => fileRef.current?.click()} className="border border-border px-2 py-2" data-testid="chat-photo-btn" title={t("wish.attach")}>
               <ImageSquare size={16} weight="bold"/>
             </button>
             <input value={msg} onChange={e => setMsg(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} maxLength={500}
-              placeholder={thread.direction === "received" && !direct ? "Say thanks…" : "Write a message…"}
+              placeholder={thread.direction === "received" && !direct ? t("wish.thanks") : t("wish.write")}
               className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="wish-reply-input"/>
             <button onClick={send} disabled={busy || (!msg.trim() && !photo)} data-testid="wish-reply-btn"
               className="bg-foreground text-background px-3 py-2 hover:bg-primary transition-colors disabled:opacity-40"><PaperPlaneRight size={16} weight="bold"/></button>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground" data-testid="chat-send-blocked">{thread.send_block || "You can't send a message here."}</p>
+          <p className="text-sm text-muted-foreground" data-testid="chat-send-blocked">{thread.send_block || t("wish.cant")}</p>
         )}
-        {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="chat-photo-clear">Remove photo</button>}
+        {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="chat-photo-clear">{t("wish.removePhoto")}</button>}
       </div>
     </div>
   );
