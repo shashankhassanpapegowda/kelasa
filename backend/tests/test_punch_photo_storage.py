@@ -19,6 +19,7 @@ os.environ.setdefault("VAPID_SUBJECT", "mailto:test@example.com")
 import pytest
 from fastapi import HTTPException
 
+import face_engine
 import punch_photos
 import selfie_retention
 import server
@@ -84,51 +85,70 @@ class TestAssess:
         assert "low light" in dim["reason"]
 
 
+def _axis(index):
+    vector = [0.0] * punch_photos.EMBEDDING_DIM
+    vector[index] = 1.0
+    return vector
+
+
+class _Script:
+    def __init__(self, view):
+        self.view = view
+
+    def inspect(self, data):
+        return self.view
+
+
 class TestDisk:
-    def test_clean_punch_writes_no_file_and_keeps_enrolment(self, tmp_path, monkeypatch):
+    def test_clean_match_writes_no_file_and_keeps_enrolment(self, tmp_path, monkeypatch):
         monkeypatch.setattr(server, "LOCAL_STORAGE_DIR", tmp_path)
-        enrolment = "gtg-attendance/enrollment/emp/face.jpg"
-        server.put_object(enrolment, b"enrolment-bytes", "image/jpeg")
-
-        path, meta = server.prepare_punch_photo("emp", TINY_JPEG_B64, "checkin", server.FaceCheck(**CLEAN))
-        assert path is None
-        assert meta["check_in_face_verified"] is True
-        assert meta["check_in_liveness"] == "passed"
-        assert meta["check_in_face_distance"] == 0.22
-        stored = _num_files(tmp_path)
-        assert [p.relative_to(tmp_path).as_posix() for p in stored] == [enrolment]
-        assert stored[0].read_bytes() == b"enrolment-bytes"
-
-        bare, bare_meta = server.prepare_punch_photo("emp", None, "break_start", CLEAN, "selfie")
-        assert bare is None
-        assert bare_meta["start_face_verified"] is True
-        assert _num_files(tmp_path) == stored
+        monkeypatch.setenv("FACE_RECOGNITION_ENABLED", "true")
+        enrolled = _axis(0)
+        face_engine.set_verifier(_Script({
+            "face_count": 1, "low_light": False, "embedding": enrolled, "det_score": 0.99,
+        }))
+        try:
+            enrolment = "gtg-attendance/enrollment/emp/face.jpg"
+            server.put_object(enrolment, b"enrolment-bytes", "image/jpeg")
+            user = {"user_id": "emp", "face_enrolled": True, "face_descriptor": enrolled}
+            path, meta = asyncio.run(server.prepare_punch_photo(user, TINY_JPEG_B64, "checkin"))
+            assert path is None
+            assert meta["check_in_face_verified"] is True
+            assert meta["check_in_face_review_status"] == "verified"
+            assert meta["check_in_face_match_score"] == 100.0
+            stored = _num_files(tmp_path)
+            assert [p.relative_to(tmp_path).as_posix() for p in stored] == [enrolment]
+            assert stored[0].read_bytes() == b"enrolment-bytes"
+        finally:
+            face_engine.clear_verifier()
 
     def test_flagged_punch_writes_the_jpeg(self, tmp_path, monkeypatch):
         monkeypatch.setattr(server, "LOCAL_STORAGE_DIR", tmp_path)
-        path, meta = server.prepare_punch_photo("emp", TINY_JPEG_B64, "checkout", FLAGGED)
-        assert path.startswith("gtg-attendance/checkout/emp/")
-        assert path.endswith(".jpg")
-        assert meta["check_out_face_verified"] is False
-        assert meta["check_out_face_review"] is True
-        assert "borderline match" in meta["check_out_face_review_reason"]
-        written = tmp_path.joinpath(*path.split("/"))
-        assert written.is_file()
-        assert written.stat().st_size > 100
+        monkeypatch.setenv("FACE_RECOGNITION_ENABLED", "true")
+        face_engine.set_verifier(_Script({
+            "face_count": 1, "low_light": False, "embedding": _axis(3), "det_score": 0.9,
+        }))
+        try:
+            user = {"user_id": "emp", "face_enrolled": True, "face_descriptor": _axis(0)}
+            path, meta = asyncio.run(server.prepare_punch_photo(user, TINY_JPEG_B64, "checkout"))
+            assert path.startswith("gtg-attendance/checkout/emp/")
+            assert path.endswith(".jpg")
+            assert meta["check_out_face_verified"] is False
+            assert meta["check_out_face_review_status"] == "pending"
+            assert "face mismatch" in meta["check_out_face_review_reason"]
+            written = tmp_path.joinpath(*path.split("/"))
+            assert written.is_file() and written.stat().st_size > 100
+            with pytest.raises(HTTPException) as exc:
+                asyncio.run(server.prepare_punch_photo(user, "", "break_end"))
+            assert exc.value.status_code == 400
+        finally:
+            face_engine.clear_verifier()
 
-        with pytest.raises(HTTPException) as exc:
-            server.prepare_punch_photo("emp", "", "break_end", {"match_score": 0.2, "liveness_passed": False})
-        assert exc.value.status_code == 400
-        end_path, end_meta = server.prepare_punch_photo(
-            "emp", TINY_JPEG_B64, "break_end", {"match_score": 0.2, "liveness_passed": False},
-        )
-        assert end_path.startswith("gtg-attendance/break_end/")
-        assert end_meta["end_face_verified"] is False
-        assert end_meta["end_liveness"] == "failed"
-
-    def test_selfie_without_a_face_check_still_writes_a_file(self, tmp_path, monkeypatch):
+    def test_unenrolled_still_writes_a_file(self, tmp_path, monkeypatch):
         monkeypatch.setattr(server, "LOCAL_STORAGE_DIR", tmp_path)
-        path, meta = server.prepare_punch_photo("emp", TINY_JPEG_B64, "checkin", None)
+        path, meta = asyncio.run(server.prepare_punch_photo(
+            {"user_id": "emp", "face_enrolled": False}, TINY_JPEG_B64, "checkin",
+        ))
         assert path.endswith(".jpg")
         assert meta == {}
         assert (tmp_path / path).is_file()

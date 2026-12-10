@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiErrorMessage } from "@/lib/api";
 import { isNetworkError, listPunches, newPunchId, PUNCH_PATH, removePunch, savePunch } from "@/lib/offlineQueue";
-import { keepPunchPhoto } from "@/lib/punchPhoto.mjs";
 
 const OfflinePunchContext = createContext(null);
 
@@ -12,8 +11,8 @@ function punchBody(item, offline) {
     accuracy: item.accuracy,
     client_punch_id: item.client_punch_id,
   };
-  if (item.face) body.face = item.face;
-  if (keepPunchPhoto(item.face)) body.image_b64 = item.image_b64;
+  // The frame always travels. The server keeps the JPEG only when the face check is not clean.
+  body.image_b64 = item.image_b64;
   if (offline) {
     body.client_timestamp = item.client_timestamp;
     body.offline_sync = true;
@@ -91,10 +90,9 @@ export function OfflinePunchProvider({ children }) {
     };
   }, [refresh, syncNow]);
 
-  const submitPunch = useCallback(async ({ type, lat, lng, accuracy, image_b64, face }) => {
+  const submitPunch = useCallback(async ({ type, lat, lng, accuracy, image_b64 }) => {
     const client_punch_id = newPunchId();
     const client_timestamp = new Date().toISOString();
-    const keepPhoto = keepPunchPhoto(face);
     const queued = {
       client_punch_id,
       client_timestamp,
@@ -102,12 +100,11 @@ export function OfflinePunchProvider({ children }) {
       lat,
       lng,
       accuracy,
+      image_b64,
       queued_at: new Date().toISOString(),
       error: null,
     };
-    if (keepPhoto) queued.image_b64 = image_b64;
-    if (face) queued.face = face;
-    const onlineBody = punchBody({ lat, lng, accuracy, image_b64, face, client_punch_id }, false);
+    const onlineBody = punchBody({ lat, lng, accuracy, image_b64, client_punch_id }, false);
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       await savePunch(queued);
       await refresh();

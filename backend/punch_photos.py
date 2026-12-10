@@ -178,13 +178,115 @@ def assess_face(face) -> dict:
     }
 
 
+EMBEDDING_DIM = 512
+# Cosine similarity of normalised ArcFace embeddings. Higher is closer.
+CLEAN_SIMILARITY = 0.45
+BORDERLINE_SIMILARITY = 0.30
+
+
+def _as_embedding(value):
+    if not isinstance(value, (list, tuple)) or len(value) != EMBEDDING_DIM:
+        return None
+    try:
+        vec = [float(x) for x in value]
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(x) for x in vec):
+        return None
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm == 0:
+        return None
+    return [x / norm for x in vec]
+
+
+def cosine_similarity(left, right) -> Optional[float]:
+    a, b = _as_embedding(left), _as_embedding(right)
+    if a is None or b is None:
+        return None
+    return sum(x * y for x, y in zip(a, b))
+
+
+def decide_observation(observation: Optional[dict], descriptor) -> dict:
+    """Turn one InsightFace look at a punch into a store-or-discard decision.
+
+    A clean result is a single face, bright enough, and a cosine similarity at
+    or above CLEAN_SIMILARITY. Everything else is kept for a person to review.
+    ``match_score`` is a 0–100 percent. ``similarity`` is the raw cosine.
+    """
+    obs = observation or {}
+    low_light = bool(obs.get("low_light"))
+    count = int(obs.get("face_count") or 0)
+    similarity = cosine_similarity(obs.get("embedding"), descriptor) if count == 1 else None
+    percent = None if similarity is None else round(max(0.0, min(1.0, similarity)) * 100, 1)
+    reasons = []
+    if obs.get("unreadable"):
+        reasons.append("unreadable photo")
+    if count == 0:
+        reasons.append("no face")
+    elif count > 1:
+        reasons.append("multiple faces")
+    if low_light:
+        reasons.append("low light")
+    det = obs.get("det_score")
+    if count == 1 and det is not None:
+        try:
+            if float(det) < 0.5:
+                reasons.append("unclear face")
+        except (TypeError, ValueError):
+            reasons.append("unclear face")
+    if count == 1 and similarity is None:
+        reasons.append("no match score")
+    elif similarity is not None and similarity < CLEAN_SIMILARITY:
+        reasons.append("borderline match" if similarity >= BORDERLINE_SIMILARITY else "face mismatch")
+    verified = not reasons
+    return {
+        "recorded": True,
+        "store_photo": not verified,
+        "verified": verified,
+        "review": not verified,
+        "match_score": percent,
+        "confidence": similarity,
+        "similarity": similarity,
+        "liveness": None,
+        "low_light": low_light,
+        "reason": ", ".join(reasons) or None,
+        "review_status": "verified" if verified else "pending",
+    }
+
+
+def enrollment_problem(observation: Optional[dict]) -> Optional[str]:
+    """A person-facing reason to reject an enrolment photo, or None when it is usable."""
+    obs = observation or {}
+    if obs.get("unreadable"):
+        return "That photo could not be read. Take another selfie and try again."
+    count = int(obs.get("face_count") or 0)
+    if count == 0:
+        return "No face found. Look straight at the camera in good light and try again."
+    if count > 1:
+        return "More than one face is in the photo. Only you should be in the frame."
+    if obs.get("low_light"):
+        return "The photo is too dark. Move somewhere brighter and try again."
+    det = obs.get("det_score")
+    if det is not None:
+        try:
+            if float(det) < 0.5:
+                return "The face is not clear enough. Hold the phone steady and try again."
+        except (TypeError, ValueError):
+            return "The face is not clear enough. Hold the phone steady and try again."
+    if _as_embedding(obs.get("embedding")) is None:
+        return "Could not read a clear face. Hold the phone at eye level and try again."
+    return None
+
+
 def verification_fields(prefix: str, decision: dict) -> dict:
     """Attendance fields for one punch. Empty when no face check was recorded."""
     if not decision.get("recorded"):
         return {}
-    return {
-        f"{prefix}_face_distance": decision.get("match_score"),
-        f"{prefix}_face_match_score": decision.get("match_score"),
+    similarity = decision.get("similarity")
+    score = decision.get("match_score")
+    fields = {
+        f"{prefix}_face_distance": similarity if similarity is not None else score,
+        f"{prefix}_face_match_score": score,
         f"{prefix}_face_confidence": decision.get("confidence"),
         f"{prefix}_liveness": decision.get("liveness"),
         f"{prefix}_face_verified": bool(decision.get("verified")),
@@ -192,3 +294,6 @@ def verification_fields(prefix: str, decision: dict) -> dict:
         f"{prefix}_face_review": bool(decision.get("review")),
         f"{prefix}_face_review_reason": decision.get("reason"),
     }
+    if decision.get("review_status"):
+        fields[f"{prefix}_face_review_status"] = decision["review_status"]
+    return fields

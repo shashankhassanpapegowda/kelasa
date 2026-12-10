@@ -30,6 +30,7 @@ import json
 import asyncio
 from pywebpush import webpush, WebPushException
 import export_job
+import face_engine
 import punch_photos
 import selfie_retention
 from fastapi.responses import FileResponse
@@ -1526,29 +1527,44 @@ def require_selfie(image_b64: str, detail: Optional[str] = None):
     if len(raw) < 200:
         raise HTTPException(status_code=400, detail=detail or "Please take a selfie to check in or out.")
 
-def prepare_punch_photo(user_id: str, image_b64: Optional[str], kind: str, face, detail: Optional[str] = None):
-    """Store a JPEG only when the face check is missing or needs a person to look.
+def _enrolled_descriptor(user: dict):
+    if not user.get("face_enrolled"):
+        return None
+    descriptor = user.get("face_descriptor")
+    if not isinstance(descriptor, list) or len(descriptor) != punch_photos.EMBEDDING_DIM:
+        return None
+    return descriptor
 
-    A clean verification returns no path and the audit fields (match, liveness,
-    verified). Enrolment photos are never written here.
+async def prepare_punch_photo(user: dict, image_b64: Optional[str], kind: str, detail: Optional[str] = None):
+    """Verify an enrolled face in memory. Write a JPEG only when the check is not clean.
+
+    Someone who is not enrolled, or a server with recognition turned off, still
+    stores the selfie. A clean match drops the image bytes and keeps the score.
     """
-    decision = punch_photos.assess_face(face)
-    path = None
-    if decision["store_photo"]:
-        require_selfie(image_b64 or "", detail)
-        path = upload_face_image(user_id, image_b64, kind)
+    require_selfie(image_b64 or "", detail)
     prefix = punch_photos.KIND_PREFIX[kind]
+    descriptor = _enrolled_descriptor(user)
+    verifier = face_engine.current_verifier() if descriptor is not None else None
+    if verifier is None or descriptor is None:
+        return upload_face_image(user["user_id"], image_b64, kind), {}
+    try:
+        raw = face_engine.image_bytes(image_b64)
+        view = await asyncio.to_thread(verifier.inspect, raw)
+    except Exception:
+        logger.warning("Face check failed open for %s; keeping the selfie", user.get("user_id"), exc_info=True)
+        return upload_face_image(user["user_id"], image_b64, kind), {}
+    decision = punch_photos.decide_observation(view, descriptor)
+    path = upload_face_image(user["user_id"], image_b64, kind) if decision["store_photo"] else None
     return path, punch_photos.verification_fields(prefix, decision)
 
 def require_break_proof(payload: BreakRequest):
-    """Coordinates are required. A selfie is required unless the face check is already clean.
+    """Selfie and coordinates are required. The branch geofence is not re-checked.
 
-    The branch geofence is not re-checked.
+    The server decides afterwards whether the selfie file is kept.
     """
     if payload.lat is None or payload.lng is None:
         raise HTTPException(status_code=400, detail="Precise location is required to start or end a break.")
-    if punch_photos.assess_face(payload.face)["store_photo"]:
-        require_selfie(payload.image_b64 or "", "Please take a selfie to start or end a break.")
+    require_selfie(payload.image_b64 or "", "Please take a selfie to start or end a break.")
 
 def break_cap_minutes(user: dict) -> int:
     raw = user.get("break_max_minutes")
@@ -1569,8 +1585,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
     replay = await replay_checkin(user, punch_id)
     if replay:
         return replay
-    if punch_photos.assess_face(payload.face)["store_photo"]:
-        require_selfie(payload.image_b64)
+    require_selfie(payload.image_b64)
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
@@ -1589,7 +1604,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         late_by = late_minutes(punched, ddate.fromisoformat(today), timing, user.get("timezone") or DEFAULT_TZ)
     else:
         late_by = compute_late_minutes(check_in_iso, user)
-    photo_path, photo_meta = prepare_punch_photo(user["user_id"], payload.image_b64, "checkin", payload.face)
+    photo_path, photo_meta = await prepare_punch_photo(user, payload.image_b64, "checkin")
     record_id = f"att_{uuid.uuid4().hex[:12]}"
     doc = {
         "record_id": record_id,
@@ -1644,8 +1659,7 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
     replay = await replay_checkout(user, punch_id)
     if replay:
         return replay
-    if punch_photos.assess_face(payload.face)["store_photo"]:
-        require_selfie(payload.image_b64)
+    require_selfie(payload.image_b64)
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
@@ -1662,7 +1676,7 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         raise HTTPException(status_code=400, detail="Punch time is before check-in")
     branch = await enforce_geofence(user, payload.lat, payload.lng, payload.accuracy, "out")
 
-    photo_path, photo_meta = prepare_punch_photo(user["user_id"], payload.image_b64, "checkout", payload.face)
+    photo_path, photo_meta = await prepare_punch_photo(user, payload.image_b64, "checkout")
     out_dt = punched
     tz_name = user.get("timezone") or DEFAULT_TZ
     day = ddate.fromisoformat(active["date"]) if active.get("date") else user_local_now(user).date()
@@ -1792,8 +1806,8 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         raise HTTPException(status_code=400, detail="Punch time is before check-in")
     synced_at = now_utc().isoformat()
 
-    photo_path, photo_meta = prepare_punch_photo(
-        user["user_id"], payload.image_b64, "break_start", payload.face,
+    photo_path, photo_meta = await prepare_punch_photo(
+        user, payload.image_b64, "break_start",
         "Please take a selfie to start or end a break.",
     )
     break_id = f"brk_{uuid.uuid4().hex[:10]}"
@@ -1869,8 +1883,8 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     punched, offline = resolve_offline_time(payload.client_timestamp, payload.offline_sync)
     synced_at = now_utc().isoformat()
 
-    photo_path, photo_meta = prepare_punch_photo(
-        user["user_id"], payload.image_b64, "break_end", payload.face,
+    photo_path, photo_meta = await prepare_punch_photo(
+        user, payload.image_b64, "break_end",
         "Please take a selfie to start or end a break.",
     )
     start_dt = parse_iso(breaks[last]["start"])
@@ -4243,7 +4257,8 @@ async def load_profile(user_id: str) -> dict:
     u = await db.users.find_one(
         {"user_id": user_id},
         {"_id": 0, "avatar_path": 1, "name": 1, "email": 1, "phone": 1, "site": 1, "department": 1,
-         "directory_show_phone": 1, "directory_show_email": 1},
+         "directory_show_phone": 1, "directory_show_email": 1,
+         "face_enrolled": 1, "face_photo_path": 1},
     )
     pending = await db.bank_change_requests.find_one({"user_id": user_id, "status": "pending"}, {"_id": 0})
     last = await db.bank_change_requests.find_one(
@@ -4292,6 +4307,38 @@ async def update_directory_opt_in(payload: DirectoryOptIn, user: dict = Depends(
     shown = ", ".join(f"{key.removeprefix('directory_show_')} {'on' if on else 'off'}" for key, on in updates.items())
     await log_activity(user, "directory_opt_in", user.get("name", ""), shown)
     return await load_profile(user["user_id"])
+
+class FaceEnrollIn(BaseModel):
+    image_b64: str
+
+@api_router.post("/profile/me/face-enroll")
+async def enroll_my_face(payload: FaceEnrollIn, user: dict = Depends(get_current_user)):
+    """Save one enrolment photo and its 512-d embedding. Punches stay open if this was never done."""
+    verifier = face_engine.current_verifier()
+    if not face_engine.enabled() or verifier is None:
+        raise HTTPException(status_code=503, detail="Face recognition is not available right now.")
+    require_selfie(payload.image_b64, "Take a clear selfie to enroll your face.")
+    try:
+        raw = face_engine.image_bytes(payload.image_b64)
+        view = await asyncio.to_thread(verifier.inspect, raw)
+    except Exception:
+        logger.warning("Face enrolment failed for %s", user.get("user_id"), exc_info=True)
+        raise HTTPException(status_code=400, detail="That photo could not be read. Take another selfie and try again.") from None
+    problem = punch_photos.enrollment_problem(view)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    embedding = punch_photos._as_embedding(view.get("embedding"))
+    previous = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "face_photo_path": 1})
+    path = await asyncio.to_thread(upload_face_image, user["user_id"], payload.image_b64, "enrollment")
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$set": {"face_enrolled": True, "face_descriptor": embedding, "face_photo_path": path}},
+    )
+    old = (previous or {}).get("face_photo_path")
+    if old and old != path:
+        await asyncio.to_thread(scrub_object, old)
+    await log_activity(user, "face_enroll", user.get("name") or user["user_id"])
+    return {"ok": True, "face_enrolled": True, "face_photo_path": path}
 
 @api_router.post("/profile/me/avatar")
 async def upload_avatar(payload: AvatarUpload, user: dict = Depends(get_current_user)):
@@ -5276,6 +5323,7 @@ SESSION_KEYS = ("record_id", "check_in", "check_out", "net_work_minutes", "durat
                 "check_in_liveness", "check_out_liveness",
                 "check_in_low_light", "check_out_low_light",
                 "check_in_face_review", "check_out_face_review",
+                "check_in_face_review_status", "check_out_face_review_status",
                 "check_in_lat", "check_in_lng", "check_in_accuracy",
                 "check_out_lat", "check_out_lng", "check_out_accuracy",
                 "offline_synced", "synced_at", "client_timestamp",

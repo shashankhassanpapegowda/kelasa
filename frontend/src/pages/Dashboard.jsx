@@ -217,10 +217,10 @@ export default function Dashboard() {
     }
   };
 
-  const handleFaceCapture = async ({ image_b64, face }) => {
+  const handleFaceCapture = async ({ image_b64 }) => {
     const type = faceMode === "in" ? "checkin" : faceMode === "out" ? "checkout" : faceMode;
     const result = await submitPunch({
-      type, lat: pendingGeo.lat, lng: pendingGeo.lng, accuracy: pendingGeo.accuracy, image_b64, face,
+      type, lat: pendingGeo.lat, lng: pendingGeo.lng, accuracy: pendingGeo.accuracy, image_b64,
     });
     if (result.queued) {
       toast.message(t("offline.saved"));
@@ -386,6 +386,11 @@ export default function Dashboard() {
                 )}
                 {busy && <div className="loading-bar w-full mt-2"/>}
               </div>
+              {user && !user.face_enrolled && (
+                <Link to="/profile" className="mt-4 inline-flex text-sm text-muted-foreground hover:text-foreground" data-testid="enroll-face-prompt">
+                  {t("face.enrollPrompt")}
+                </Link>
+              )}
               {fence && (
                 <div className="mt-4 text-xs font-mono flex items-center gap-1.5" data-testid="geofence-zone">
                   <MapPin size={13} weight="bold" className={zone ? (zone.inside ? "text-[#00E676]" : "text-[#FF3B30]") : "text-muted-foreground"}/>

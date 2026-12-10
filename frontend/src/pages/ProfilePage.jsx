@@ -6,7 +6,8 @@ import AppHeader from "@/components/AppHeader";
 import AuthPhoto from "@/components/AuthPhoto";
 import ProfileNudge from "@/components/ProfileNudge";
 import CelebrationBanner from "@/components/CelebrationBanner";
-import { Camera, Trash, Bank, IdentificationCard, CalendarHeart, Clock, CheckCircle, XCircle, AddressBook } from "@phosphor-icons/react";
+import { Camera, Trash, Bank, IdentificationCard, CalendarHeart, Clock, CheckCircle, XCircle, AddressBook, Scan } from "@phosphor-icons/react";
+import SelfieCapture from "@/components/SelfieCapture";
 import { Switch } from "@/components/ui/switch";
 import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 import LanguageToggle from "@/components/LanguageToggle";
@@ -80,6 +81,7 @@ export default function ProfilePage() {
         {!p ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : (
           <div className="mt-8 grid lg:grid-cols-2 gap-6 items-start">
             <AvatarSection p={p} onChange={(path) => { setP({ ...p, avatar_path: path }); setUser({ ...user, avatar_path: path }); }}/>
+            <FaceEnrollSection p={p} onEnrolled={(path) => { setP({ ...p, face_enrolled: true, face_photo_path: path }); setUser({ ...user, face_enrolled: true, face_photo_path: path }); }}/>
             <DirectorySection p={p} onSaved={setP}/>
             <DatesSection p={p} onSaved={setP}/>
             <StatutorySection key={`${p.esi_not_applicable ? "na" : "esi"}-${p.epf_not_applicable ? "na" : "epf"}`} p={p} onSaved={setP}/>
@@ -134,6 +136,42 @@ function AvatarSection({ p, onChange }) {
           </div>
         </div>
       </div>
+    </Section>
+  );
+}
+
+function FaceEnrollSection({ p, onEnrolled }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async ({ image_b64 }) => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/profile/me/face-enroll", { image_b64 });
+      onEnrolled(data.face_photo_path);
+      setOpen(false);
+      toast.success(t("face.enrollDone"));
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || t("face.enrollFail"));
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section icon={Scan} title={t("face.enrollTitle")} testid="profile-face-enroll">
+      <p className="text-sm text-muted-foreground">{p.face_enrolled ? t("face.enrolled") : t("face.enrollHelp")}</p>
+      <div className="flex items-center gap-4">
+        {p.face_photo_path && (
+          <AuthPhoto path={p.face_photo_path} className="w-16 h-16 object-cover border border-border" fallback={<div className="w-16 h-16 bg-secondary"/>}/>
+        )}
+        <button type="button" onClick={() => setOpen(true)} disabled={busy} data-testid="profile-face-enroll-btn"
+          className="bg-foreground text-background px-3 py-2 text-sm hover:bg-primary disabled:opacity-50">
+          {p.face_enrolled ? t("face.reenroll") : t("face.enroll")}
+        </button>
+      </div>
+      <SelfieCapture open={open} title={t("face.enrollTitle")} subtitle={t("face.enrollHelp")} cta={t("face.enroll")}
+        onClose={() => setOpen(false)} onCapture={save}/>
     </Section>
   );
 }

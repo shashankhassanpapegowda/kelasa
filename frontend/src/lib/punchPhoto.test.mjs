@@ -43,12 +43,14 @@ test("a punch with no face check still keeps the photo", () => {
   assert.equal(assessFace(null).recorded, false);
 });
 
-test("the offline queue skips the JPEG only for a clean check", () => {
+test("the offline queue always sends the frame so the server can verify it", () => {
   const src = readFileSync(join(here, "offlinePunch.jsx"), "utf8");
-  assert.match(src, /keepPunchPhoto/);
-  assert.match(src, /if \(keepPhoto\) queued\.image_b64 = image_b64/);
-  assert.match(src, /if \(keepPunchPhoto\(item\.face\)\) body\.image_b64 = item\.image_b64/);
+  assert.match(src, /image_b64,/);
+  assert.match(src, /body\.image_b64 = item\.image_b64/);
+  assert.doesNotMatch(src, /keepPunchPhoto/);
   const i18n = readFileSync(join(here, "i18n.jsx"), "utf8");
   assert.match(i18n, /"face\.verified": "Face verified"/);
   assert.match(i18n, /"face\.verified": "ಮುಖ ದೃಢಪಟ್ಟಿದೆ"/);
+  assert.match(i18n, /"face\.enroll": "Enroll face"/);
+  assert.match(i18n, /"face\.enroll": "ಮುಖ ನೋಂದಾಯಿಸಿ"/);
 });
