@@ -8,6 +8,7 @@ import SelfieCapture from "@/components/SelfieCapture";
 import AuthPhoto from "@/components/AuthPhoto";
 import { FaceVerifiedBadge } from "@/components/FaceVerified";
 import { faceProof } from "@/lib/punchPhoto.mjs";
+import { faceEnrollmentRequired } from "@/lib/requiredSetup.mjs";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
@@ -387,7 +388,7 @@ export default function Dashboard() {
                 )}
                 {busy && <div className="loading-bar w-full mt-2"/>}
               </div>
-              {user && faceEnrolled === false && (
+              {user && faceEnrollmentRequired({ role: user.role }) && faceEnrolled === false && (
                 <Link to="/profile" className="mt-4 inline-flex text-sm text-muted-foreground hover:text-foreground" data-testid="enroll-face-prompt">
                   {t("face.enrollPrompt")}
                 </Link>

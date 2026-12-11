@@ -1630,10 +1630,14 @@ CHECKIN_ENROLLMENT_REQUIRED = (
 def require_checkin_enrollment(user: dict) -> None:
     """Block a new check-in when InsightFace is on and this person has no 512-d embedding.
 
-    A legacy 128-d vector does not count. Checkout and ending a break stay open
-    so a shift that is already running can still close. When recognition is
-    switched off, or the model failed to load, check-in keeps the selfie fallback.
+    Admins are exempt: they manage the system and are not required to enroll.
+    sub_admin and employee still are. A legacy 128-d vector does not count.
+    Checkout and ending a break stay open so a shift that is already running
+    can still close. When recognition is switched off, or the model failed to
+    load, check-in keeps the selfie fallback.
     """
+    if user.get("role") == "admin":
+        return
     if not face_engine.enabled():
         return
     if face_engine.current_verifier() is None:
