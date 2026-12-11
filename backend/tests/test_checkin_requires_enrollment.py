@@ -1,9 +1,10 @@
 """Check-in requires a 512-d InsightFace embedding when recognition is on.
 
-A missing descriptor and a legacy 128-d vector are both refused. A clean 512-d
-match still skips the JPEG. Checkout and ending a break stay open for a shift
-that is already running. Recognition off, or a model that failed to load,
-keeps the selfie-only check-in.
+A missing descriptor and a legacy 128-d vector are both refused for sub_admin
+and employee. An admin may check in without enrolling. A clean 512-d match
+still skips the JPEG. Checkout and ending a break stay open for a shift that
+is already running. Recognition off, or a model that failed to load, keeps
+the selfie-only check-in.
 """
 import asyncio
 import copy
@@ -96,6 +97,7 @@ class TestCheckinRequiresEnrollment:
             lat=12.97, lng=77.59, accuracy=8, image_b64=TINY_JPEG_B64,
         ), user))
 
+    @pytest.mark.parametrize("role", ["employee", "sub_admin"])
     @pytest.mark.parametrize("descriptor,enrolled", [
         (None, False),
         (None, True),
@@ -106,9 +108,9 @@ class TestCheckinRequiresEnrollment:
         ([float("nan")] * 512, True),
         (["nope"] * 512, True),
     ])
-    def test_checkin_rejected_without_a_512_embedding(self, tmp_path, monkeypatch, eyes, descriptor, enrolled):
+    def test_checkin_rejected_without_a_512_embedding(self, tmp_path, monkeypatch, eyes, role, descriptor, enrolled):
         db = self._wire(monkeypatch, tmp_path)
-        user = _person(face_descriptor=descriptor, face_enrolled=enrolled)
+        user = _person(role=role, face_descriptor=descriptor, face_enrolled=enrolled)
         with pytest.raises(HTTPException) as exc:
             self._check_in(user)
         assert exc.value.status_code == 400
@@ -116,6 +118,38 @@ class TestCheckinRequiresEnrollment:
         assert "enroll your face" in exc.value.detail.lower()
         assert eyes.calls == 0
         assert db.attendance.docs == []
+        assert _files(tmp_path) == []
+
+    @pytest.mark.parametrize("descriptor,enrolled", [
+        (None, False),
+        (None, True),
+        ([0.25] * 128, True),
+        ([0.25] * 128, False),
+    ])
+    def test_admin_can_check_in_without_a_512_embedding(self, tmp_path, monkeypatch, eyes, descriptor, enrolled):
+        db = self._wire(monkeypatch, tmp_path)
+        user = _person(
+            role="admin", user_id="boss", face_descriptor=descriptor, face_enrolled=enrolled,
+        )
+        result = self._check_in(user)
+        assert result["ok"] is True
+        assert eyes.calls == 0
+        rec = db.attendance.docs[0]
+        assert rec["user_id"] == "boss"
+        assert rec["check_in_photo_path"].endswith(".jpg")
+        assert "check_in_face_verified" not in rec
+        assert (tmp_path / rec["check_in_photo_path"]).is_file()
+
+    def test_enrolled_admin_still_gets_a_face_check(self, tmp_path, monkeypatch, eyes):
+        db = self._wire(monkeypatch, tmp_path)
+        user = _person(role="admin", user_id="boss", face_enrolled=True, face_descriptor=axis(0))
+        result = self._check_in(user)
+        assert result["ok"] is True
+        assert eyes.calls == 1
+        rec = db.attendance.docs[0]
+        assert rec["check_in_photo_path"] is None
+        assert rec["check_in_face_verified"] is True
+        assert rec["check_in_face_match_score"] == 100.0
         assert _files(tmp_path) == []
 
     def test_checkin_with_512_embedding_skips_the_jpeg_on_a_clean_match(self, tmp_path, monkeypatch, eyes):

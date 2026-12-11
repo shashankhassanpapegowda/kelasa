@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   adminBypassesSetup,
+  faceEnrollmentRequired,
   iosNeedsInstall,
   pushStepMode,
   setupBlocksAccess,
@@ -116,11 +117,57 @@ test("an admin is not locked out of /admin when web push cannot run", () => {
   assert.equal(setupBlocksAccess(iphoneAdmin), true);
 });
 
+test("an admin skips face enrolment and only needs a live push subscription", () => {
+  const admin = {
+    role: "admin",
+    path: "/dashboard",
+    faceEnrolled: false,
+    permission: "default",
+    subscribed: false,
+    ios: false,
+    standalone: true,
+    pushSupported: true,
+    pushConfigured: true,
+  };
+  assert.equal(faceEnrollmentRequired(admin), false);
+  assert.equal(setupBlocksAccess(admin), true);
+  const ready = { ...admin, permission: "granted", subscribed: true };
+  for (const path of ["/admin", "/admin/reports", "/dashboard", "/profile", "/leave"]) {
+    assert.equal(setupBlocksAccess({ ...ready, path }), false, path);
+  }
+  const desktop = {
+    ...admin,
+    path: "/admin",
+    standalone: false,
+    pushSupported: false,
+    pushConfigured: false,
+  };
+  assert.equal(adminBypassesSetup(desktop), true);
+  assert.equal(setupBlocksAccess(desktop), false);
+  assert.equal(setupBlocksAccess({ ...desktop, path: "/dashboard" }), true);
+
+  for (const role of ["sub_admin", "employee"]) {
+    const person = { ...ready, role, path: "/dashboard" };
+    assert.equal(faceEnrollmentRequired(person), true, role);
+    assert.equal(setupBlocksAccess(person), true, role);
+    assert.equal(setupBlocksAccess({ ...person, faceEnrolled: true }), false, role);
+    assert.equal(setupBlocksAccess({
+      ...person,
+      faceEnrolled: true,
+      permission: "default",
+      subscribed: false,
+    }), true, role);
+    assert.equal(setupBlocksAccess({ ...desktop, role }), true, role);
+  }
+});
+
 test("the setup screen is wired in front of the app, in English and Kannada", () => {
   const keys = [
     "setup.kicker",
     "setup.title",
+    "setup.titlePush",
     "setup.body",
+    "setup.bodyPush",
     "setup.faceTitle",
     "setup.faceAction",
     "setup.faceDone",
@@ -156,6 +203,11 @@ test("the setup screen is wired in front of the app, in English and Kannada", ()
   assert.doesNotMatch(app, /PushPromptBanner/);
 
   const screen = read("../components/RequiredSetup.jsx");
+  assert.match(screen, /faceEnrollmentRequired/);
+  assert.match(screen, /\{faceRequired && \(/);
+  assert.match(screen, /setup-step-face/);
+  assert.match(screen, /setup\.titlePush/);
+  assert.match(screen, /setup\.bodyPush/);
   assert.match(screen, /\/profile\/me\/face-enroll/);
   assert.match(screen, /Notification\.requestPermission/);
   assert.match(screen, /enablePush/);
@@ -163,4 +215,9 @@ test("the setup screen is wired in front of the app, in English and Kannada", ()
   assert.match(screen, /setup-sign-out/);
   assert.match(screen, /setup-check-again/);
   assert.match(screen, /nav\.signOut/);
+
+  const dashboard = read("../pages/Dashboard.jsx");
+  assert.match(dashboard, /faceEnrollmentRequired\(\{ role: user\.role \}\)/);
+  assert.match(dashboard, /faceEnrolled === false/);
+  assert.match(dashboard, /t\("face\.enrollPrompt"\)/);
 });

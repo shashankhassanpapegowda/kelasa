@@ -16,6 +16,7 @@ import {
 } from "@/lib/push";
 import {
   adminBypassesSetup,
+  faceEnrollmentRequired,
   pushStepMode,
   setupBlocksAccess,
 } from "@/lib/requiredSetup.mjs";
@@ -76,6 +77,7 @@ function RequiredSetupScreen({ user, setUser, push, setPush, showConsoleLink, on
   const { t } = useI18n();
   const [faceOpen, setFaceOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const faceRequired = faceEnrollmentRequired({ role: user?.role });
   const faceDone = user?.face_enrolled === true;
   const mode = pushStepMode(push);
   const pushDone = mode === "ready";
@@ -160,26 +162,28 @@ function RequiredSetupScreen({ user, setUser, push, setPush, showConsoleLink, on
       <main className="flex-1 px-4 sm:px-6 py-8">
         <div className="max-w-lg mx-auto">
           <div className="label-overline">{t("setup.kicker")}</div>
-          <h1 className="text-3xl font-semibold tracking-tight mt-1">{t("setup.title")}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{t("setup.body")}</p>
+          <h1 className="text-3xl font-semibold tracking-tight mt-1">{faceRequired ? t("setup.title") : t("setup.titlePush")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{faceRequired ? t("setup.body") : t("setup.bodyPush")}</p>
           <ol className="mt-6 space-y-4">
-            <li className="border border-border bg-card p-4" data-testid="setup-step-face">
-              <div className="flex items-start gap-3">
-                <StepBadge n="1" done={faceDone}/>
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium">{t("setup.faceTitle")}</div>
-                  <p className="text-sm text-muted-foreground mt-1">{faceDone ? t("setup.faceDone") : t("setup.faceBody")}</p>
-                  {!faceDone && (
-                    <button type="button" onClick={() => setFaceOpen(true)} className={action} data-testid="setup-enroll-face">
-                      {t("setup.faceAction")}
-                    </button>
-                  )}
+            {faceRequired && (
+              <li className="border border-border bg-card p-4" data-testid="setup-step-face">
+                <div className="flex items-start gap-3">
+                  <StepBadge n="1" done={faceDone}/>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium">{t("setup.faceTitle")}</div>
+                    <p className="text-sm text-muted-foreground mt-1">{faceDone ? t("setup.faceDone") : t("setup.faceBody")}</p>
+                    {!faceDone && (
+                      <button type="button" onClick={() => setFaceOpen(true)} className={action} data-testid="setup-enroll-face">
+                        {t("setup.faceAction")}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </li>
+              </li>
+            )}
             <li className="border border-border bg-card p-4" data-testid="setup-step-push">
               <div className="flex items-start gap-3">
-                <StepBadge n="2" done={pushDone}/>
+                <StepBadge n={faceRequired ? "2" : "1"} done={pushDone}/>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{t("setup.pushTitle")}</div>
                   {pushDone ? (
@@ -230,14 +234,16 @@ function RequiredSetupScreen({ user, setUser, push, setPush, showConsoleLink, on
           )}
         </div>
       </main>
-      <SelfieCapture
-        open={faceOpen}
-        title={t("face.enrollTitle")}
-        subtitle={t("face.enrollHelp")}
-        cta={t("face.enroll")}
-        onClose={() => setFaceOpen(false)}
-        onCapture={enroll}
-      />
+      {faceRequired && (
+        <SelfieCapture
+          open={faceOpen}
+          title={t("face.enrollTitle")}
+          subtitle={t("face.enrollHelp")}
+          cta={t("face.enroll")}
+          onClose={() => setFaceOpen(false)}
+          onCapture={enroll}
+        />
+      )}
     </div>
   );
 }
