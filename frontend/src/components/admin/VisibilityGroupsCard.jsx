@@ -135,7 +135,7 @@ function GroupRow({ group, branchNames, onChanged }) {
             data-testid={`visibility-rename-${group.group_id}`}
             className="bg-background border border-border px-2 py-1 text-sm font-medium w-56"/>
         </div>
-        <button onClick={remove} className="text-muted-foreground hover:text-[#FF3B30]" data-testid={`visibility-delete-${group.group_id}`}>
+        <button onClick={remove} className="text-muted-foreground hover:text-danger" data-testid={`visibility-delete-${group.group_id}`}>
           <Trash size={14} weight="bold"/>
         </button>
       </div>
@@ -143,7 +143,7 @@ function GroupRow({ group, branchNames, onChanged }) {
         {branches.map(branch => (
           <span key={branch} className="text-xs border border-border px-2 py-1 inline-flex items-center gap-1">
             {branch}
-            <button onClick={() => removeBranch(branch)} className="text-muted-foreground hover:text-[#FF3B30]"
+            <button onClick={() => removeBranch(branch)} className="text-muted-foreground hover:text-danger"
               aria-label={`Remove ${branch}`} data-testid={`visibility-remove-${group.group_id}-${branch}`}>×</button>
           </span>
         ))}

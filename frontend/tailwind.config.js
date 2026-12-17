@@ -46,6 +46,9 @@ module.exports = {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
+        danger: 'hsl(var(--danger-fill))',
+        ok: 'hsl(var(--ok-fill))',
+        'ok-ink': 'hsl(var(--ok-text))',
         chart: {
           '1': 'hsl(var(--chart-1))',
           '2': 'hsl(var(--chart-2))',

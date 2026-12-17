@@ -154,21 +154,21 @@ export default function CalendarPage() {
     <div className="min-h-screen bg-background">
       <AppHeader/>
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5" data-testid="calendar-page">
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">{t("cal.title")}</h1>
-          <div className="flex items-center gap-2">
-            <button onClick={download} className="p-2.5 border border-border rounded-full hover:bg-secondary" title={t("cal.download")} data-testid="calendar-download"><DownloadSimple size={18}/></button>
-            <div className="flex bg-secondary rounded-full p-1" data-testid="calendar-view-toggle">
-              <button onClick={() => setView("calendar")} data-testid="view-calendar" className={`p-2 rounded-full transition-colors ${view === "calendar" ? "bg-card shadow text-primary" : "text-muted-foreground"}`}><CalendarBlank size={20} weight="bold"/></button>
-              <button onClick={() => setView("list")} data-testid="view-list" className={`p-2 rounded-full transition-colors ${view === "list" ? "bg-card shadow text-primary" : "text-muted-foreground"}`}><ListBullets size={20} weight="bold"/></button>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="page-title min-w-0">{t("cal.title")}</h1>
+          <div className="flex items-center gap-2 shrink-0">
+            <button onClick={download} className="icon-btn" title={t("cal.download")} aria-label={t("cal.download")} data-testid="calendar-download"><DownloadSimple size={18}/></button>
+            <div className="flex border border-border" data-testid="calendar-view-toggle">
+              <button onClick={() => setView("calendar")} data-testid="view-calendar" aria-pressed={view === "calendar"} aria-label={t("cal.title")} className={`icon-btn border-0 ${view === "calendar" ? "is-on" : "text-muted-foreground"}`}><CalendarBlank size={20} weight="bold"/></button>
+              <button onClick={() => setView("list")} data-testid="view-list" aria-pressed={view === "list"} aria-label={t("cal.list")} className={`icon-btn border-0 border-l border-border ${view === "list" ? "is-on" : "text-muted-foreground"}`}><ListBullets size={20} weight="bold"/></button>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
-          <button onClick={() => shift(-1)} className="p-2.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8]" data-testid="month-prev"><CaretLeft size={20} weight="bold"/></button>
-          <div className="text-xl sm:text-2xl font-semibold" data-testid="month-title">{title}</div>
-          <button onClick={() => shift(1)} disabled={month >= thisMonth()} className="p-2.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] disabled:opacity-30" data-testid="month-next"><CaretRight size={20} weight="bold"/></button>
+        <div className="flex items-center justify-between gap-2">
+          <button onClick={() => shift(-1)} className="icon-btn" aria-label={t("cal.prev")} data-testid="month-prev"><CaretLeft size={20} weight="bold"/></button>
+          <div className="text-xl sm:text-2xl font-semibold text-center min-w-0 break-words" data-testid="month-title">{title}</div>
+          <button onClick={() => shift(1)} disabled={month >= thisMonth()} className="icon-btn disabled:opacity-30" aria-label={t("cal.next")} data-testid="month-next"><CaretRight size={20} weight="bold"/></button>
         </div>
 
         <div className="grid lg:grid-cols-[1fr_360px] gap-5 items-start">

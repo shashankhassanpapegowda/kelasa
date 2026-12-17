@@ -70,7 +70,7 @@ export default function ResetPassword() {
               <input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="reset-confirm-password"
                 autoComplete="new-password" className="w-full bg-background border border-border px-3 py-3 text-sm"/>
             </div>
-            {error && <p className="text-sm text-[#FF3B30]" data-testid="reset-error">{error}</p>}
+            {error && <p className="text-sm text-danger" data-testid="reset-error">{error}</p>}
             <button type="submit" disabled={busy} data-testid="reset-submit"
               className="w-full bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium disabled:opacity-60">
               {busy ? t("pw.saving") : t("reset.save")}

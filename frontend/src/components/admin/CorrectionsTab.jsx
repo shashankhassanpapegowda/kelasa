@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { ClockCounterClockwise, Check, X } from "@phosphor-icons/react";
 
 const STATUS_CLS = {
-  pending: "bg-[#FFC107]/20 text-[#8A6200]", approved: "bg-[#00E676]/15 text-[#00A152]",
-  rejected: "bg-[#FF3B30]/15 text-[#FF3B30]", cancelled: "bg-secondary text-muted-foreground",
+  pending: "bg-[#FFC107]/20 text-[#8A6200]", approved: "bg-ok/15 text-[#00A152]",
+  rejected: "bg-danger/15 text-danger", cancelled: "bg-secondary text-muted-foreground",
 };
 
 const fmtDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString([], { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
@@ -68,7 +68,7 @@ export default function CorrectionsTab({ currentUserId, onChange }) {
                 <button onClick={() => decide(r, "approved")} disabled={busy === r.request_id} data-testid={`correction-approve-${r.request_id}`}
                   className="px-3 py-2 text-sm bg-[#00A152] text-white inline-flex items-center gap-1.5 disabled:opacity-50"><Check size={14} weight="bold"/> Approve</button>
                 <button onClick={() => decide(r, "rejected")} disabled={busy === r.request_id} data-testid={`correction-reject-${r.request_id}`}
-                  className="px-3 py-2 text-sm border border-[#FF3B30] text-[#FF3B30] inline-flex items-center gap-1.5 disabled:opacity-50"><X size={14} weight="bold"/> Reject</button>
+                  className="px-3 py-2 text-sm border border-danger text-danger inline-flex items-center gap-1.5 disabled:opacity-50"><X size={14} weight="bold"/> Reject</button>
               </div>
             ) : (
               (r.manager_note || r.decided_by_name) && (
@@ -77,7 +77,7 @@ export default function CorrectionsTab({ currentUserId, onChange }) {
             )}
           </div>
         ))}
-        {items.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">{status === "pending" ? "No corrections waiting for approval." : "Nothing here."}</div>}
+        {items.length === 0 && <div className="empty-state">{status === "pending" ? "No corrections waiting for approval." : "Nothing here."}</div>}
       </div>
       <div className="p-3 border-t border-border text-xs text-muted-foreground">
         Approving replaces that day's check-in and check-out with the requested times. The original times are kept on record.

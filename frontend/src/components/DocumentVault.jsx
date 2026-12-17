@@ -162,7 +162,7 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
                   <DownloadSimple size={16} weight="bold"/>
                 </button>
                 {canDelete && (
-                  <button type="button" onClick={() => remove(doc)} className="p-1.5 text-muted-foreground hover:text-[#FF3B30]" title={t("docs.remove")} data-testid={`document-delete-${doc.document_id}`}>
+                  <button type="button" onClick={() => remove(doc)} className="p-1.5 text-muted-foreground hover:text-danger" title={t("docs.remove")} data-testid={`document-delete-${doc.document_id}`}>
                     <Trash size={16} weight="bold"/>
                   </button>
                 )}

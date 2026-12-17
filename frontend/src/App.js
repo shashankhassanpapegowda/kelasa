@@ -86,7 +86,13 @@ export default function App() {
           <AuthProvider>
             <OfflinePunchProvider>
               <AppRouter/>
-              <Toaster position="bottom-right" richColors/>
+              <Toaster
+                position="top-center"
+                richColors
+                closeButton
+                offset="calc(env(safe-area-inset-top) + 12px)"
+                mobileOffset={{ top: "calc(env(safe-area-inset-top) + 12px)" }}
+              />
             </OfflinePunchProvider>
           </AuthProvider>
         </BrowserRouter>

@@ -87,11 +87,11 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   return (
     <div id="phone-notifications" className="border border-border bg-card p-4 flex items-center justify-between gap-4 flex-wrap" data-testid="phone-alerts-card">
       <div className="flex items-start gap-3 min-w-0">
-        <DeviceMobile size={18} weight="bold" className={state === "on" ? "text-[#00A86B] mt-0.5" : "text-primary mt-0.5"}/>
+        <DeviceMobile size={18} weight="bold" className={state === "on" ? "text-ok-ink mt-0.5" : "text-primary mt-0.5"}/>
         <div className="min-w-0">
           <div className="text-sm font-medium flex items-center gap-2 flex-wrap">
             {copy.title}
-            <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 ${state === "on" ? "bg-[#00A86B] text-white" : "bg-secondary text-muted-foreground"}`} data-testid="phone-alerts-status">
+            <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 ${state === "on" ? "bg-ok text-white" : "bg-secondary text-muted-foreground"}`} data-testid="phone-alerts-status">
               {state === "on" ? t("common.on") : t("common.off")}
             </span>
             {state === "on" && (
@@ -106,8 +106,8 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
             <div className="mt-2 flex flex-wrap gap-2" data-testid="phone-alerts-switches">
               {switches.map(([key, label]) => (
                 <button key={key} onClick={togglePref(key, label)} disabled={busy} data-testid={`phone-pref-${key}`}
-                  className={`text-[11px] px-2 py-1 border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${prefs[key] ? "border-[#00A86B] text-[#00A86B]" : "border-border text-muted-foreground line-through"}`}>
-                  <span className={`w-1.5 h-1.5 ${prefs[key] ? "bg-[#00A86B]" : "bg-muted-foreground"}`}/>
+                  className={`text-[11px] px-2 py-1 border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${prefs[key] ? "border-[#00A86B] text-ok-ink" : "border-border text-muted-foreground line-through"}`}>
+                  <span className={`w-1.5 h-1.5 ${prefs[key] ? "bg-ok" : "bg-muted-foreground"}`}/>
                   {label} · {prefs[key] ? "ON" : "OFF"}
                 </button>
               ))}
@@ -132,7 +132,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
               <PaperPlaneTilt size={14} weight="bold"/> {t("phone.test")}
             </button>
             <button onClick={run(disablePush, t("phone.disabled"))} disabled={busy} data-testid="phone-alerts-disable"
-              className={`${btn} hover:border-[#FF3B30] hover:text-[#FF3B30]`}>
+              className={`${btn} hover:border-danger hover:text-danger`}>
               <BellSimpleSlash size={14} weight="bold"/> {t("phone.disable")}
             </button>
           </>

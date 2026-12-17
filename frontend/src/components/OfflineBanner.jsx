@@ -29,7 +29,7 @@ export default function OfflineBanner({ detailed = false }) {
               <span className="min-w-0">
                 <span className="font-medium">{t(`offline.${item.type}`)}</span>
                 <span className="text-muted-foreground"> · {new Date(item.client_timestamp).toLocaleString(locale, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}</span>
-                {item.error && <span className="block text-[#FF3B30]" data-testid="offline-item-error">{item.error}</span>}
+                {item.error && <span className="block text-danger" data-testid="offline-item-error">{item.error}</span>}
               </span>
               {item.error && (
                 <button type="button" onClick={() => dismiss(item.client_punch_id)} className="shrink-0 underline text-muted-foreground" data-testid="offline-dismiss">

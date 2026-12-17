@@ -26,20 +26,20 @@ export default function BranchReport({ punches, zoneAlerts }) {
             <div className="text-[10px] font-mono opacity-70 mt-0.5">{new Set(list.map(p => p.user_id)).size} employees</div>
           </button>
         ))}
-        <div className={`p-5 border-b border-border ${zoneAlerts > 0 ? "bg-[#FF3B30]/5" : ""}`}>
+        <div className={`p-5 border-b border-border ${zoneAlerts > 0 ? "bg-danger/5" : ""}`}>
           <div className="label-overline mb-1.5">Left-area alerts</div>
           <div className="font-mono text-2xl font-semibold" data-testid="branch-report-alerts">{zoneAlerts}</div>
         </div>
       </div>
 
       {shown.map(([name, list]) => (
-        <div key={name} className="border border-border bg-card overflow-x-auto" data-testid={`branch-group-${name}`}>
+        <div key={name} className="stack-wrap border border-border bg-card overflow-x-auto" data-testid={`branch-group-${name}`}>
           <div className="p-4 border-b border-border flex items-center gap-2">
             {name === OUTSIDE ? <WarningCircle size={16} weight="bold" className="text-yellow-600"/> : <MapPinArea size={16} weight="bold" className="text-primary"/>}
             <span className="label-overline">{name}</span>
             <span className="font-mono text-xs text-muted-foreground">{list.length} punches</span>
           </div>
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm">
             <thead className="text-[10px] label-overline border-b border-border">
               <tr>
                 <th className="text-left p-3">Date</th>
@@ -54,16 +54,16 @@ export default function BranchReport({ punches, zoneAlerts }) {
             <tbody>
               {list.map(p => (
                 <tr key={p.record_id} className="border-b border-border last:border-b-0" data-testid={`punch-row-${p.record_id}`}>
-                  <td className="p-3 font-mono text-xs">{p.date}</td>
-                  <td className="p-3">
+                  <td className="p-3 font-mono text-xs" data-label="Date">{p.date}</td>
+                  <td className="p-3" data-label="Employee">
                     <div className="font-medium">{p.name}</div>
-                    {p.field_staff && <span className="text-[9px] font-mono uppercase text-[#0047FF]">field staff</span>}
+                    {p.field_staff && <span className="text-xs font-mono uppercase text-primary">field staff</span>}
                   </td>
-                  <td className="p-3 text-xs">{p.home_branch || "—"}</td>
-                  <td className="p-3 font-mono text-xs">{p.check_in || "—"}</td>
-                  <td className="p-3 font-mono text-xs">{p.check_out || <span className="text-[#00A86B]">on duty</span>}</td>
-                  <td className="p-3 text-xs">{p.check_out ? (p.check_out_branch || OUTSIDE) : "—"}</td>
-                  <td className="p-3 font-mono text-right">{fmtHm(p.net_work_minutes)}</td>
+                  <td className="p-3 text-xs" data-label="Home branch">{p.home_branch || "—"}</td>
+                  <td className="p-3 font-mono text-xs" data-label="In">{p.check_in || "—"}</td>
+                  <td className="p-3 font-mono text-xs" data-label="Out">{p.check_out || <span className="text-ok-ink">on duty</span>}</td>
+                  <td className="p-3 text-xs" data-label="Out at">{p.check_out ? (p.check_out_branch || OUTSIDE) : "—"}</td>
+                  <td className="p-3 font-mono text-right" data-label="Net">{fmtHm(p.net_work_minutes)}</td>
                 </tr>
               ))}
             </tbody>

@@ -76,7 +76,7 @@ export default function SelfieCapture({ open, title, subtitle, cta = "Confirm", 
             {shot && <img src={shot} alt="Your selfie" className="w-full h-full object-cover" data-testid="selfie-preview"/>}
             {!ready && !error && <div className="absolute inset-0 grid place-items-center text-white/80 text-sm">{t("selfie.starting")}</div>}
           </div>
-          {error && <div className="mt-3 border border-[#FF3B30]/30 bg-[#FF3B30]/10 p-3 text-sm text-[#FF3B30]" data-testid="selfie-error">{error}</div>}
+          {error && <div className="mt-3 border border-danger/30 bg-danger/10 p-3 text-sm text-danger" data-testid="selfie-error">{error}</div>}
           <div className="mt-4 flex gap-2">
             {!shot ? (
               <button onClick={snap} disabled={!ready} data-testid="selfie-snap-btn"

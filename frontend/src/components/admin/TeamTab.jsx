@@ -64,10 +64,10 @@ export default function TeamTab({ isAdmin, currentUserId }) {
             <span className="font-mono text-xs text-muted-foreground">{filtered.length}/{employees.length}</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
+            <div className="relative w-full sm:w-56">
               <MagnifyingGlass size={14} weight="bold" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email, code" data-testid="team-search"
-                className="bg-background border border-border pl-8 pr-3 py-1.5 text-sm w-56"/>
+                className="bg-background border border-border pl-8 pr-3 py-1.5 text-sm w-full"/>
             </div>
             <select value={dept} onChange={e => setDept(e.target.value)} data-testid="team-dept-filter"
               className="bg-background border border-border px-2 py-1.5 text-sm">
@@ -99,13 +99,13 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                 <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium truncate">{emp.name}</span>
-                  {emp.is_on_duty && !emp.on_break && <Tag className="bg-[#00E676] text-black">ON DUTY</Tag>}
+                  {emp.is_on_duty && !emp.on_break && <Tag className="bg-ok text-black">ON DUTY</Tag>}
                   {emp.on_break && <Tag className="bg-yellow-400 text-black">ON BREAK</Tag>}
                   {emp.role !== "employee" && <Tag className="border border-border">{ROLE_LABEL[emp.role]}</Tag>}
-                  {emp.field_staff && <Tag className="bg-[#0047FF]/15 text-[#0047FF]">FIELD STAFF</Tag>}
-                  {emp.tracking_mode === "always_on" && <span title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."><Tag className="bg-[#0047FF] text-white">24/7</Tag></span>}
+                  {emp.field_staff && <Tag className="bg-primary/15 text-primary">FIELD STAFF</Tag>}
+                  {emp.tracking_mode === "always_on" && <span title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."><Tag className="bg-primary text-white">24/7</Tag></span>}
                   {emp.pending_invite && <Tag className="bg-secondary text-foreground">INVITE PENDING</Tag>}
-                  {!emp.has_password && <Tag className="bg-[#FF3B30]/15 text-[#FF3B30]">NO PASSWORD</Tag>}
+                  {!emp.has_password && <Tag className="bg-danger/15 text-danger">NO PASSWORD</Tag>}
                   {emp.must_change_password && emp.has_password && <Tag className="bg-yellow-400 text-black">TEMP PASSWORD</Tag>}
                 </div>
                 <div className="text-xs text-muted-foreground truncate">{emp.email}</div>
@@ -155,7 +155,7 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                     <details className="relative" data-testid={`more-emp-${emp.user_id}`}>
                       <summary className="list-none cursor-pointer text-[10px] label-overline hover:text-foreground">MORE ▾</summary>
                       <div className="absolute right-0 mt-1 z-20 bg-card border border-border shadow-lg min-w-[160px]">
-                        <button onClick={() => removeEmployee(emp)} className="w-full text-left px-3 py-2 text-xs text-[#FF3B30] hover:bg-[#FF3B30]/10 inline-flex items-center gap-1.5" data-testid={`delete-emp-${emp.user_id}`}>
+                        <button onClick={() => removeEmployee(emp)} className="w-full text-left px-3 py-2 text-xs text-danger hover:bg-danger/10 inline-flex items-center gap-1.5" data-testid={`delete-emp-${emp.user_id}`}>
                           <Trash size={12} weight="bold"/> Remove employee
                         </button>
                       </div>
@@ -258,7 +258,7 @@ function SetPasswordModal({ emp, onClose, onSave }) {
           <input type="text" value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} className={`${inputCls} font-mono`}
             placeholder="At least 8 characters" data-testid="temp-password-input" autoFocus/>
         </Field>
-        {err && <p className="text-sm text-[#FF3B30]" data-testid="set-password-error">{err}</p>}
+        {err && <p className="text-sm text-danger" data-testid="set-password-error">{err}</p>}
         <p className="text-[11px] text-muted-foreground">
           Share this with {emp.name.split(" ")[0]} directly. They'll be asked to set their own password the first time they sign in, and any active session of theirs is signed out now.
         </p>

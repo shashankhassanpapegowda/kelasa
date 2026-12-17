@@ -125,13 +125,14 @@ export default function AdminPanel() {
     const badge = badgeFor(item.id, pendingLeave, pendingFix);
     return (
       <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={item.label}
-        className={`relative flex items-center gap-2 rounded-none text-left transition-colors ${compact ? "justify-center px-2 py-2.5" : "px-3 py-2"} ${current ? "bg-foreground text-background" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+        aria-current={current ? "page" : undefined}
+        className={`relative flex items-center gap-2 rounded-none text-left transition-colors min-h-11 ${compact ? "justify-center px-2" : "px-3"} ${current ? "bg-foreground text-background" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
         <Icon size={16} weight="bold" className="shrink-0"/>
         {!compact && <span className="text-sm truncate">{item.label}</span>}
         {badge && !compact && (
-          <span className="ml-auto bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid={badge.testid}>{badge.count}</span>
+          <span className="ml-auto bg-danger text-white text-xs font-mono px-1.5 py-0.5" data-testid={badge.testid}>{badge.count}</span>
         )}
-        {badge && compact && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#FF3B30]" data-testid={badge.testid}/>}
+        {badge && compact && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-danger" data-testid={badge.testid}/>}
       </button>
     );
   };
@@ -140,11 +141,11 @@ export default function AdminPanel() {
     <div className="min-h-screen bg-background flex flex-col">
       <AppHeader/>
       <div className="flex-1 flex">
-        <aside className={`hidden lg:flex flex-col border-r border-border bg-card sticky top-16 h-[calc(100vh-4rem)] shrink-0 ${collapsed ? "w-16" : "w-60"}`} data-testid="admin-tabs">
+        <aside className={`hidden lg:flex flex-col border-r border-border bg-card sticky top-16 h-[calc(100vh-4rem)] shrink-0 ${collapsed ? "w-[4.5rem]" : "w-60"}`} data-testid="admin-tabs">
           <nav className="flex-1 overflow-y-auto py-3">
             {sections.map(section => (
               <div key={section.id} className="mb-3" data-testid={`admin-section-${section.id}`}>
-                {!collapsed && <div className="px-3 pb-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{section.label}</div>}
+                {!collapsed && <div className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{section.label}</div>}
                 <div className={`flex flex-col ${collapsed ? "px-1.5 gap-1" : "px-2 gap-0.5"}`}>
                   {section.items.map(item => itemButton(item, collapsed))}
                 </div>
@@ -152,20 +153,20 @@ export default function AdminPanel() {
             ))}
           </nav>
           <button type="button" onClick={toggleCollapsed} data-testid="admin-nav-collapse"
-            className="border-t border-border px-3 py-3 text-xs uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground inline-flex items-center gap-2">
+            className="border-t border-border px-3 min-h-11 text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-2">
             {collapsed ? <CaretRight size={14} weight="bold"/> : <><CaretLeft size={14} weight="bold"/> Collapse</>}
           </button>
         </aside>
 
         <main className="flex-1 min-w-0">
-          <div className="px-4 sm:px-6 py-6 pb-24 lg:pb-6">
+          <div className="px-4 sm:px-6 py-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6">
             <div className="flex items-end justify-between gap-4 flex-wrap">
-              <div>
+              <div className="min-w-0">
                 <div className="label-overline" data-testid="admin-overline">
                   {isAdmin ? "Employee Management Console" : "Team Console"}
                 </div>
-                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">
-                  {isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`}
+                <h1 className="page-title">
+                  {active?.label || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
                 </h1>
                 {active && (
                   <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.label}</p>
@@ -207,7 +208,7 @@ export default function AdminPanel() {
         <button type="button" className="lg:hidden fixed inset-0 z-40 bg-black/30" aria-label="Close menu" onClick={() => setMobileSection(null)}/>
       )}
       {mobileSection && (
-        <div className="lg:hidden fixed inset-x-0 bottom-16 z-50 border-t border-border bg-card max-h-[60vh] overflow-y-auto" data-testid="admin-mobile-drawer">
+        <div className="lg:hidden fixed inset-x-0 z-50 border-t border-border bg-card max-h-[60vh] overflow-y-auto shadow-[0_-12px_30px_rgba(13,13,18,0.08)]" style={{ bottom: "calc(3.75rem + env(safe-area-inset-bottom))" }} data-testid="admin-mobile-drawer">
           {sections.filter(section => section.id === mobileSection).map(section => (
             <div key={section.id} className="p-3">
               <div className="label-overline mb-2">{section.label}</div>
@@ -218,10 +219,11 @@ export default function AdminPanel() {
                   const badge = badgeFor(item.id, pendingLeave, pendingFix);
                   return (
                     <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`mobile-tab-${item.id}`}
-                      className={`flex items-center gap-2 px-3 py-3 text-sm border border-border ${current ? "bg-foreground text-background border-foreground" : "bg-background"}`}>
+                      aria-current={current ? "page" : undefined}
+                      className={`flex items-center gap-2 min-h-11 px-3 py-2 text-sm border border-border ${current ? "bg-foreground text-background border-foreground" : "bg-background"}`}>
                       <Icon size={16} weight="bold"/>
                       <span className="truncate">{item.label}</span>
-                      {badge && <span className="ml-auto bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5">{badge.count}</span>}
+                      {badge && <span className="ml-auto bg-danger text-white text-xs font-mono px-1.5 py-0.5">{badge.count}</span>}
                     </button>
                   );
                 })}
@@ -231,7 +233,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      <nav className="lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card grid" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} data-testid="admin-mobile-bar">
+      <nav className="admin-mobile-bar lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card grid" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} data-testid="admin-mobile-bar" aria-label="Console sections">
         {sections.map(section => {
           const Icon = SECTION_ICONS[section.id] || Gauge;
           const current = active?.section.id === section.id;
@@ -242,10 +244,12 @@ export default function AdminPanel() {
                 if (section.items.length === 1) openTab(section.items[0].id);
                 else setMobileSection(open => open === section.id ? null : section.id);
               }}
-              className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[10px] uppercase tracking-[0.08em] ${current ? "text-foreground" : "text-muted-foreground"}`}>
+              aria-current={current ? "page" : undefined}
+              aria-expanded={section.items.length > 1 ? mobileSection === section.id : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 px-1 ${current ? "text-foreground" : "text-muted-foreground"}`}>
               <Icon size={18} weight={current ? "fill" : "bold"}/>
-              <span className="truncate max-w-full px-1">{section.short || section.label}</span>
-              {pending && <span className="absolute top-1 right-1/4 w-1.5 h-1.5 rounded-full bg-[#FF3B30]"/>}
+              <span className="max-w-full px-0.5 text-center leading-tight">{section.short || section.label}</span>
+              {pending && <span className="absolute top-1.5 right-[18%] w-2 h-2 rounded-full bg-danger"/>}
             </button>
           );
         })}

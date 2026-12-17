@@ -109,7 +109,7 @@ export default function CalendarTab() {
               </div>
             </div>
             {h.can_edit && (
-              <button onClick={() => remove(h)} className="text-muted-foreground hover:text-[#FF3B30]" data-testid={`delete-holiday-${h.holiday_id}`}>
+              <button onClick={() => remove(h)} className="text-muted-foreground hover:text-danger" data-testid={`delete-holiday-${h.holiday_id}`}>
                 <Trash size={14} weight="bold"/>
               </button>
             )}

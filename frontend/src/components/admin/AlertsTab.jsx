@@ -52,7 +52,7 @@ function EscalationSetting() {
   return (
     <div className="border border-border bg-card p-4 flex items-center justify-between gap-4 flex-wrap" data-testid="escalation-setting">
       <div className="flex items-start gap-3">
-        <BellRinging size={18} weight="bold" className="text-[#FF3B30] mt-0.5"/>
+        <BellRinging size={18} weight="bold" className="text-danger mt-0.5"/>
         <div>
           <div className="text-sm font-medium">Repeat the alert while someone stays outside</div>
           <div className="text-xs text-muted-foreground">Alert sounds again every {saved ?? "…"} minutes until they return or check out.</div>

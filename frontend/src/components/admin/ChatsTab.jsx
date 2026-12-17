@@ -83,7 +83,7 @@ export default function ChatsTab() {
           <ChatNotice className="mt-2"/>
         </div>
         <button type="button" onClick={() => setCompany(!enabled)} data-testid="admin-chat-company"
-          className={`px-3 py-2 text-sm border ${enabled ? "border-[#00A86B] text-[#00A86B]" : "border-[#FF3B30] text-[#FF3B30]"}`}>
+          className={`px-3 py-2 text-sm border ${enabled ? "border-[#00A86B] text-ok-ink" : "border-danger text-danger"}`}>
           Chat {enabled ? "on" : "off"}
         </button>
       </section>

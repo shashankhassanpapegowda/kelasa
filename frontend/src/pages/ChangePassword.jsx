@@ -47,7 +47,7 @@ export default function ChangePassword() {
             </div>
             <LanguageToggle/>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight mt-2">
+          <h1 className="page-title">
             {forced ? t("pw.forcedTitle") : t("pw.title")}
           </h1>
           {forced && (
@@ -71,7 +71,7 @@ export default function ChangePassword() {
             <input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="confirm-password"
               autoComplete="new-password" className="w-full bg-background border border-border px-3 py-3 text-sm"/>
           </div>
-          {error && <p className="text-sm text-[#FF3B30]" data-testid="change-password-error">{error}</p>}
+          {error && <p className="text-sm text-danger" data-testid="change-password-error">{error}</p>}
           <button type="submit" disabled={busy} data-testid="change-password-submit"
             className="w-full bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium disabled:opacity-60">
             {busy ? t("pw.saving") : t("pw.save")}

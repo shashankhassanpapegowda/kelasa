@@ -9,6 +9,7 @@ import WishDialog from "@/components/WishDialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Briefcase, Cake, CheckCircle, ChatCircle, HandHeart, Heart, MagnifyingGlass, Phone, EnvelopeSimple } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { EmptyState, LoadingBlock } from "@/components/ui/chrome";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -64,7 +65,7 @@ export default function DirectoryPage() {
       <AppHeader/>
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="directory-page">
         <div className="label-overline">{t("dir.overline")}</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("dir.title")}</h1>
+        <h1 className="page-title">{t("dir.title")}</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-xl">{intro}</p>
 
         <div className="mt-6 flex flex-col sm:flex-row gap-2">
@@ -83,10 +84,8 @@ export default function DirectoryPage() {
           </select>
         </div>
 
-        {!data ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : people.length === 0 ? (
-          <div className="mt-8 border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="directory-empty">
-            {t("dir.empty")}
-          </div>
+        {!data ? <div className="mt-8"><LoadingBlock label={t("common.loading")}/></div> : people.length === 0 ? (
+          <EmptyState testid="directory-empty" className="mt-8 border border-border bg-card">{t("dir.empty")}</EmptyState>
         ) : (
           <div className="mt-8 space-y-8">
             {sections.map(section => (
@@ -221,7 +220,7 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
             const sent = celebrations.find(c => c.user_id === profile.user_id && c.kind === kind && c.my_wish_id);
             if (sent) {
               return (
-                <Link key={kind} to={`/wishes?open=${sent.my_wish_id}`} className="text-sm text-[#00A86B] inline-flex items-center gap-1.5" data-testid={`directory-wished-${kind}`}>
+                <Link key={kind} to={`/wishes?open=${sent.my_wish_id}`} className="text-sm text-ok-ink inline-flex items-center gap-1.5" data-testid={`directory-wished-${kind}`}>
                   <CheckCircle size={14} weight="fill"/> {t("dir.wished", { label: kindLabel(kind) })}
                 </Link>
               );

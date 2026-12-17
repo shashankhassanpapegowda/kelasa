@@ -67,7 +67,7 @@ function Loading() {
 
 function StepBadge({ n, done }) {
   return (
-    <span className={`w-7 h-7 shrink-0 grid place-items-center text-sm font-mono ${done ? "bg-[#00A86B] text-white" : "bg-foreground text-background"}`}>
+    <span className={`w-7 h-7 shrink-0 grid place-items-center text-sm font-mono ${done ? "bg-ok text-white" : "bg-foreground text-background"}`}>
       {done ? <Check size={14} weight="bold"/> : n}
     </span>
   );
@@ -136,33 +136,34 @@ function RequiredSetupScreen({ user, setUser, push, setPush, showConsoleLink, on
 
   return (
     <div className="min-h-screen bg-background flex flex-col" data-testid="required-setup">
-      <header className="bg-card border-b border-border">
-        <div className="px-4 sm:px-6 min-h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src="/icons/logo-black.png" alt="" className="w-10 h-10 object-contain"/>
-            <div className="leading-tight">
-              <div className="text-lg leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
-              <div className="text-[10px] label-overline">Kelasa</div>
+      <header className="bg-card border-b border-border" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="px-4 sm:px-6 min-h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src="/icons/logo-black.png" alt="" className="w-10 h-10 object-contain shrink-0"/>
+            <div className="leading-tight min-w-0">
+              <div className="text-base leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
+              <div className="text-xs text-muted-foreground">Kelasa</div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 shrink-0">
             <LanguageToggle/>
             <button
               type="button"
               onClick={onSignOut}
               data-testid="setup-sign-out"
-              className="border border-border bg-card px-3 py-2 text-xs hover:bg-foreground hover:text-background transition-colors inline-flex items-center gap-2"
+              aria-label={t("nav.signOut")}
+              className="icon-btn"
             >
-              <SignOut size={14} weight="bold"/>
-              <span>{t("nav.signOut")}</span>
+              <SignOut size={16} weight="bold"/>
+              <span className="hidden sm:inline">{t("nav.signOut")}</span>
             </button>
           </div>
         </div>
       </header>
-      <main className="flex-1 px-4 sm:px-6 py-8">
+      <main className="flex-1 px-4 sm:px-6 py-8" style={{ paddingBottom: "calc(2rem + env(safe-area-inset-bottom))" }}>
         <div className="max-w-lg mx-auto">
           <div className="label-overline">{t("setup.kicker")}</div>
-          <h1 className="text-3xl font-semibold tracking-tight mt-1">{faceRequired ? t("setup.title") : t("setup.titlePush")}</h1>
+          <h1 className="page-title">{faceRequired ? t("setup.title") : t("setup.titlePush")}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{faceRequired ? t("setup.body") : t("setup.bodyPush")}</p>
           <ol className="mt-6 space-y-4">
             {faceRequired && (

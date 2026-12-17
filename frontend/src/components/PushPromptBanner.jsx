@@ -59,7 +59,7 @@ export default function PushPromptBanner() {
       : [t("push.onTitle"), t("push.onBody")];
 
   return (
-    <div className="border-b border-[#0047FF]/30 bg-[#0047FF]/5 px-4 sm:px-6 py-3" data-testid="push-prompt-banner">
+    <div className="border-b border-[#0047FF]/30 bg-primary/5 px-4 sm:px-6 py-3" data-testid="push-prompt-banner">
       <div className="max-w-[1200px] mx-auto flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           {ios ? <DeviceMobile size={18} weight="bold" className="text-primary mt-0.5 shrink-0"/> : <BellSimpleRinging size={18} weight="bold" className="text-primary mt-0.5 shrink-0"/>}

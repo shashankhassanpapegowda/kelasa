@@ -18,7 +18,7 @@ export default function ProfileNudge({ profile, compact = false }) {
   if (pct === 100) return null;
 
   return (
-    <div className="mt-6 border border-[#0047FF]/40 bg-[#0047FF]/5 p-4" data-testid="profile-nudge">
+    <div className="mt-6 border border-[#0047FF]/40 bg-primary/5 p-4" data-testid="profile-nudge">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <div className="text-sm font-medium">{t("nudge.title")}</div>
@@ -31,7 +31,7 @@ export default function ProfileNudge({ profile, compact = false }) {
       </div>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
         {items.map(i => (
-          <span key={i.key} className={`inline-flex items-center gap-1 ${i.done ? "text-[#00A86B]" : i.waiting ? "text-yellow-700" : "text-muted-foreground"}`} data-testid={`profile-nudge-${i.key}`}>
+          <span key={i.key} className={`inline-flex items-center gap-1 ${i.done ? "text-ok-ink" : i.waiting ? "text-yellow-700" : "text-muted-foreground"}`} data-testid={`profile-nudge-${i.key}`}>
             {i.done ? <CheckCircle size={13} weight="fill"/> : i.waiting ? <Clock size={13} weight="bold"/> : <Circle size={13} weight="bold"/>}
             {i.key === "bank" ? t("nudge.bank") : i.key === "uan" ? (profile.epf_not_applicable ? t("nudge.epfNa") : t("nudge.epf")) : (profile.esi_not_applicable ? t("nudge.esiNa") : t("nudge.esi"))}{i.waiting ? ` · ${t("nudge.waiting")}` : ""}
           </span>

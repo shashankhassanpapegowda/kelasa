@@ -2,7 +2,7 @@ import { useI18n } from "@/lib/i18n";
 
 export default function LanguageToggle({ className = "" }) {
   const { lang, setLang, t } = useI18n();
-  const btn = "min-h-9 px-2 py-1 text-[11px] leading-tight";
+  const btn = "min-h-11 px-3 py-1 text-sm leading-tight";
   return (
     <div className={`inline-flex border border-border shrink-0 ${className}`} role="group" aria-label={t("lang.group")} data-testid="lang-toggle">
       <button type="button" onClick={() => setLang("en")} aria-pressed={lang === "en"} data-testid="lang-en"
