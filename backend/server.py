@@ -40,6 +40,7 @@ from work_timing import (
     resolve_day, split_editable, summarize_override, summarize_week,
     validate_grace, validate_override, validate_week,
 )
+from track_quality import ACCURACY_HARD_DROP_M, clean_track, ingest_decision
 from staff_rules import (
     PAID_LEAVE_CODE, PAID_LEAVE_NAME, announcement_push_user_ids, select_announcements,
     announcement_visible,
@@ -1730,6 +1731,9 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         "lng": payload.lng,
         "accuracy": payload.accuracy,
         "timestamp": check_in_iso,
+        "source": "check_in",
+        "excluded": False,
+        "exclude_reason": None,
     })
     result = {"ok": True, "record_id": record_id, "late_by_minutes": late_by}
     if offline:
@@ -1820,6 +1824,9 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         "lng": payload.lng,
         "accuracy": payload.accuracy,
         "timestamp": out_dt.isoformat(),
+        "source": "check_out",
+        "excluded": False,
+        "exclude_reason": None,
     })
     await resolve_alerts({"record_id": active["record_id"], "resolved_at": None}, out_dt.isoformat(), "checked out")
     result = {"ok": True, "duration_minutes": total_minutes, "net_work_minutes": net_minutes, "over_break": over_break}
@@ -2063,21 +2070,42 @@ async def location_ping(payload: LocationPing, user: dict = Depends(get_current_
         raise HTTPException(status_code=400, detail="Not currently on duty")
     if active.get("on_break"):
         return {"ok": False, "skipped": True, "reason": "on_break"}
-    if payload.accuracy is not None and payload.accuracy > 500:
+    # Worse than 500 m is not a fix we can use. Do not store it.
+    # Milder coarse readings and impossible jumps are stored with a flag
+    # so the raw point remains, and the map leaves them off the line.
+    if payload.accuracy is not None and payload.accuracy > ACCURACY_HARD_DROP_M:
         return {"ok": False, "skipped": True, "reason": "low_accuracy"}
 
+    captured = now_utc().isoformat()
+    point = {
+        "lat": payload.lat,
+        "lng": payload.lng,
+        "accuracy": payload.accuracy,
+        "timestamp": captured,
+        "source": "ping",
+    }
+    recent = await db.locations.find(
+        {"user_id": user["user_id"], "record_id": active["record_id"]},
+        {"_id": 0, "lat": 1, "lng": 1, "accuracy": 1, "timestamp": 1, "source": 1},
+    ).sort("timestamp", -1).to_list(60)
+    recent.reverse()
+    kept = clean_track(recent)["points"]
+    reason = ingest_decision(point, kept[-1] if kept else None)
     await db.locations.insert_one({
         "ping_id": f"ping_{uuid.uuid4().hex[:12]}",
         "user_id": user["user_id"],
         "record_id": active["record_id"],
         "date": active["date"],
-        "lat": payload.lat,
-        "lng": payload.lng,
-        "accuracy": payload.accuracy,
-        "timestamp": now_utc().isoformat(),
+        **point,
+        "excluded": reason is not None,
+        "exclude_reason": reason,
     })
-    await track_zone(user, active, payload.lat, payload.lng, payload.accuracy)
-    return {"ok": True}
+    # A precise coordinate still updates the geofence, even when the speed
+    # from the previous fix looks impossible (the phone may have been asleep).
+    # A coarse fix does not: it is what paints false "left the area" alerts.
+    if reason != "low_accuracy":
+        await track_zone(user, active, payload.lat, payload.lng, payload.accuracy)
+    return {"ok": True, "excluded": reason is not None, "reason": reason}
 
 @api_router.get("/location/today")
 async def location_today(user: dict = Depends(get_current_user), date: Optional[str] = None):
@@ -2555,16 +2583,23 @@ async def admin_live(user: dict = Depends(require_manager)):
         )
         if not emp:
             continue
-        latest = await db.locations.find_one(
-            {"user_id": a["user_id"], "record_id": a["record_id"]},
-            {"_id": 0}, sort=[("timestamp", -1)]
-        )
         hour_ago = (now_utc() - timedelta(hours=1)).isoformat()
-        trail_docs = await db.locations.find(
-            {"user_id": a["user_id"], "record_id": a["record_id"], "timestamp": {"$gte": hour_ago}},
-            {"_id": 0, "lat": 1, "lng": 1, "timestamp": 1}
-        ).sort("timestamp", 1).to_list(2000)
-        trail = [{"lat": t["lat"], "lng": t["lng"], "timestamp": t["timestamp"]} for t in trail_docs]
+        recent = await db.locations.find(
+            {"user_id": a["user_id"], "record_id": a["record_id"]},
+            {"_id": 0, "lat": 1, "lng": 1, "timestamp": 1, "accuracy": 1, "ping_id": 1, "source": 1},
+        ).sort("timestamp", -1).to_list(400)
+        recent.reverse()
+        # Marker follows the last trustworthy fix. The trail itself stays raw
+        # so the client can mark gaps; poor fixes are still in the database.
+        trustworthy = clean_track(recent)["points"]
+        latest = trustworthy[-1] if trustworthy else None
+        trail = [
+            {
+                "lat": t["lat"], "lng": t["lng"], "timestamp": t.get("timestamp"),
+                "accuracy": t.get("accuracy"), "ping_id": t.get("ping_id"), "source": t.get("source"),
+            }
+            for t in recent if (t.get("timestamp") or "") >= hour_ago
+        ]
         result.append({
             "user_id": a["user_id"],
             "name": emp.get("name"),

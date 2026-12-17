@@ -13,6 +13,8 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { getAccuratePosition, startLiveWatch } from "@/lib/geo";
+import { decideSample } from "@/lib/trackSample.mjs";
+import { startDutyWakeLock } from "@/lib/wakeLock.mjs";
 import { Link } from "react-router-dom";
 import AbsentToday from "@/components/AbsentToday";
 import VisitLog, { VisitList } from "@/components/VisitLog";
@@ -21,8 +23,6 @@ import { PhotoModal } from "@/components/admin/PhotoModal";
 import { useI18n } from "@/lib/i18n";
 import { useOfflinePunch } from "@/lib/offlinePunch";
 import { Camera, Clock, Path as PathIcon, MapPin, ArrowsClockwise, GpsFix, WarningCircle, Coffee, ArrowCounterClockwise, Megaphone, PushPin } from "@phosphor-icons/react";
-
-const PING_INTERVAL_MS = 30_000;
 
 const distM = (a, b) => {
   const R = 6371000, rad = (d) => d * Math.PI / 180;
@@ -86,8 +86,11 @@ export default function Dashboard() {
   const pingTimer = useRef(null);
   const tickTimer = useRef(null);
   const liveStopRef = useRef(null);
-  const lastPingAtRef = useRef(0);
+  const wakeStopRef = useRef(null);
+  const lastSentRef = useRef(null);
+  const postingRef = useRef(false);
   const lastFixRef = useRef(null);
+  const [screenOn, setScreenOn] = useState(false);
 
 
   const refresh = async () => {
@@ -132,7 +135,10 @@ export default function Dashboard() {
     if (pingTimer.current) { clearInterval(pingTimer.current); pingTimer.current = null; }
     if (tickTimer.current) { clearInterval(tickTimer.current); tickTimer.current = null; }
     if (liveStopRef.current) { liveStopRef.current(); liveStopRef.current = null; }
-    if (!active) { setElapsed("00:00:00"); setLivePos(null); return; }
+    if (wakeStopRef.current) { wakeStopRef.current(); wakeStopRef.current = null; }
+    lastSentRef.current = null;
+    postingRef.current = false;
+    if (!active) { setElapsed("00:00:00"); setLivePos(null); setScreenOn(false); return; }
 
     const tick = () => {
       const start = new Date(active.check_in).getTime();
@@ -146,27 +152,39 @@ export default function Dashboard() {
     tickTimer.current = setInterval(tick, 1000);
 
     if (!active.on_break) {
-      // start LIVE watcher — pushes ping at most every PING_INTERVAL_MS
+      // watchPosition while the page is open. Sample faster when the fix
+      // actually moves, and hold the screen awake so the phone keeps GPS.
+      wakeStopRef.current = startDutyWakeLock(setScreenOn);
       liveStopRef.current = startLiveWatch(async (p) => {
         setLivePos(p);
-        lastFixRef.current = { ...p, at: Date.now() };
+        if ((p.accuracy ?? 999) <= 150) lastFixRef.current = { ...p, at: Date.now() };
         const now = Date.now();
-        if (now - lastPingAtRef.current < PING_INTERVAL_MS) return;
-        lastPingAtRef.current = now;
+        const decision = decideSample(p, lastSentRef.current, now);
+        if (decision.action !== "send" || postingRef.current) return;
+        const previous = lastSentRef.current;
+        const sent = { lat: p.lat, lng: p.lng, accuracy: p.accuracy, timestamp: p.timestamp, at: now };
+        lastSentRef.current = sent;
+        postingRef.current = true;
         try {
-          await api.post("/location/ping", p);
+          await api.post("/location/ping", { lat: p.lat, lng: p.lng, accuracy: p.accuracy });
           const l = await api.get("/location/today");
           setPings(l.data.pings || []);
         } catch (e) {
+          if (lastSentRef.current === sent) lastSentRef.current = previous;
           console.warn("ping failed", e?.response?.data?.detail || e.message);
+        } finally {
+          postingRef.current = false;
         }
       });
+    } else {
+      setScreenOn(false);
     }
 
     return () => {
       if (pingTimer.current) clearInterval(pingTimer.current);
       if (tickTimer.current) clearInterval(tickTimer.current);
       if (liveStopRef.current) liveStopRef.current();
+      if (wakeStopRef.current) wakeStopRef.current();
     };
   }, [active?.record_id, active?.on_break]);
 
@@ -328,9 +346,15 @@ export default function Dashboard() {
                 <span className={`inline-block w-2.5 h-2.5 rounded-full ${onBreak ? "bg-yellow-400" : active ? "bg-[#00E676]" : "bg-[#52525B]"}`} data-testid="duty-indicator"/>
                 <span className="label-overline" data-testid="duty-status">{onBreak ? t("dash.onBreak") : active ? t("dash.onDuty") : t("dash.offDuty")}</span>
                 {livePos && !onBreak && (
-                  <span className={`text-[10px] font-mono inline-flex items-center gap-1 ${accClass(livePos.accuracy)}`}>
-                    <GpsFix size={12} className="animate-pulse"/> LIVE · {fmtAccuracy(livePos.accuracy)}
+                  <span className={`text-[10px] font-mono inline-flex items-center gap-1 ${accClass(livePos.accuracy)}`} data-testid="live-accuracy">
+                    <GpsFix size={12} className="animate-pulse"/>
+                    {livePos.accuracy > 50
+                      ? t("dash.gpsWeak", { m: Math.round(livePos.accuracy) })
+                      : t("dash.liveFix", { acc: fmtAccuracy(livePos.accuracy) })}
                   </span>
+                )}
+                {screenOn && !onBreak && (
+                  <span className="text-[10px] font-mono text-muted-foreground" data-testid="screen-wake">{t("dash.screenOn")}</span>
                 )}
                 {lateBy > 0 && (
                   <span className="text-[10px] font-mono uppercase tracking-wider bg-[#FF3B30] text-white px-1.5 py-0.5">

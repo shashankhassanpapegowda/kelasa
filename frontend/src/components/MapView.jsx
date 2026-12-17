@@ -1,7 +1,10 @@
-import { useEffect } from "react";
-import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, Tooltip, useMap } from "react-leaflet";
+import { useEffect, useMemo } from "react";
+import { MapContainer, TileLayer, Polyline, Circle, CircleMarker, Marker, Popup, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import AuthPhoto from "@/components/AuthPhoto";
+import MapLegend from "@/components/MapLegend";
+import { cleanTrack, displayAccuracy, trackRuns } from "@/lib/trackFilter.mjs";
+import { useI18n } from "@/lib/i18n";
 
 // Fix default icon issue
 delete L.Icon.Default.prototype._getIconUrl;
@@ -34,10 +37,12 @@ function FitBounds({ points }) {
 }
 
 export default function MapView({ pings = [], visits = [], onOpenVisit, height = "100%" }) {
-  const stops = (visits || []).filter((v) => v.lat != null && v.lng != null);
-  const points = [...pings, ...stops];
+  const { t, locale } = useI18n();
+  const cleaned = useMemo(() => cleanTrack(pings), [pings]);
+  const { runs, gaps } = useMemo(() => trackRuns(cleaned), [cleaned]);
+  const stops = useMemo(() => (visits || []).filter((v) => v.lat != null && v.lng != null), [visits]);
+  const points = useMemo(() => [...cleaned.points, ...stops], [cleaned, stops]);
   const center = points.length ? [points[0].lat, points[0].lng] : [12.9716, 77.5946]; // Bengaluru default
-  const polyline = pings.map(p => [p.lat, p.lng]);
 
   return (
     <div style={{ height, width: "100%" }} className="relative border border-border" data-testid="route-map">
@@ -51,15 +56,35 @@ export default function MapView({ pings = [], visits = [], onOpenVisit, height =
           attribution='&copy; OpenStreetMap contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        {polyline.length > 1 && (
-          <Polyline positions={polyline} pathOptions={{ color: "#0047FF", weight: 4, opacity: 0.85 }}/>
-        )}
-        {pings.map((p, i) => {
+        {cleaned.points.map((p, i) => {
+          const radius = displayAccuracy(p.accuracy);
+          if (radius == null) return null;
+          return (
+            <Circle
+              key={`acc-${p.ping_id || i}`}
+              center={[p.lat, p.lng]}
+              radius={radius}
+              pathOptions={{ color: "#0047FF", weight: 1, opacity: 0.45, fillColor: "#0047FF", fillOpacity: 0.08 }}
+            />
+          );
+        })}
+        {runs.map((positions, i) => positions.length > 1 && (
+          <Polyline key={`run-${i}`} positions={positions} pathOptions={{ color: "#0047FF", weight: 4, opacity: 0.9 }}/>
+        ))}
+        {gaps.map((gap, i) => (
+          <Polyline key={`gap-${i}`} positions={gap.positions} pathOptions={{ color: "#C2410C", weight: 4, opacity: 0.95, dashArray: "8 8" }}>
+            <Tooltip>
+              <div className="font-mono text-xs">{t("map.gap", { mins: Math.max(1, Math.round((gap.seconds || 0) / 60)) })}</div>
+            </Tooltip>
+          </Polyline>
+        ))}
+        {cleaned.points.map((p, i) => {
           const isStart = i === 0;
-          const isEnd = i === pings.length - 1 && pings.length > 1;
+          const isEnd = i === cleaned.points.length - 1 && cleaned.points.length > 1;
           const color = isStart ? "#00E676" : isEnd ? "#FF3B30" : "#0047FF";
           const ts = new Date(p.timestamp);
-          const label = `${ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+          const label = Number.isNaN(ts.getTime()) ? "" : ts.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+          const acc = p.accuracy == null ? "" : t("map.accuracy", { m: Math.round(p.accuracy) });
           return (
             <CircleMarker
               key={p.ping_id || i}
@@ -69,7 +94,9 @@ export default function MapView({ pings = [], visits = [], onOpenVisit, height =
             >
               <Tooltip direction="top">
                 <div className="font-mono text-xs">
-                  {isStart ? "Start · " : isEnd ? "End · " : ""}{label}
+                  {isStart ? `${t("map.start")} · ` : isEnd ? `${t("map.end")} · ` : ""}{label}
+                  {acc ? ` · ${acc}` : ""}
+                  {p.gapBefore ? ` · ${t("map.gap", { mins: Math.max(1, Math.round((p.gapSeconds || 0) / 60)) })}` : ""}
                 </div>
               </Tooltip>
             </CircleMarker>
@@ -94,6 +121,7 @@ export default function MapView({ pings = [], visits = [], onOpenVisit, height =
         ))}
         <FitBounds points={points}/>
       </MapContainer>
+      <MapLegend hidden={cleaned.hidden}/>
     </div>
   );
 }
