@@ -1,6 +1,9 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import { MapContainer, TileLayer, Circle, CircleMarker, Polyline, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
+import MapLegend from "@/components/MapLegend";
+import { cleanTrack, displayAccuracy } from "@/lib/trackFilter.mjs";
+import { useI18n } from "@/lib/i18n";
 
 // Stable, distinct colour per worker (used for both trail and marker border)
 const colorFor = (id = "") => {
@@ -25,13 +28,25 @@ function FitOnce({ points }) {
 }
 
 export default function LiveMap({ employees = [], branches = [], height = "100%" }) {
-  const withLoc = employees.filter((e) => e.lat != null && e.lng != null);
-  const center = withLoc.length ? [withLoc[0].lat, withLoc[0].lng] : [12.9716, 77.5946];
+  const { t } = useI18n();
+  const tracks = useMemo(
+    () => employees.map((e) => ({ emp: e, cleaned: cleanTrack(e.trail || []) })),
+    [employees],
+  );
+  const withLoc = tracks.filter(({ emp, cleaned }) => {
+    if (emp.lat != null && emp.lng != null) return true;
+    return cleaned.points.length > 0;
+  });
+  const center = withLoc.length
+    ? [withLoc[0].emp.lat ?? withLoc[0].cleaned.points[0].lat, withLoc[0].emp.lng ?? withLoc[0].cleaned.points[0].lng]
+    : [12.9716, 77.5946];
 
   const boundsPoints = [];
-  withLoc.forEach((e) => {
-    boundsPoints.push({ lat: e.lat, lng: e.lng });
-    (e.trail || []).forEach((t) => boundsPoints.push({ lat: t.lat, lng: t.lng }));
+  let hidden = 0;
+  tracks.forEach(({ emp, cleaned }) => {
+    hidden += cleaned.hidden;
+    if (emp.lat != null && emp.lng != null) boundsPoints.push({ lat: emp.lat, lng: emp.lng });
+    cleaned.points.forEach((p) => boundsPoints.push({ lat: p.lat, lng: p.lng }));
   });
 
   return (
@@ -51,45 +66,87 @@ export default function LiveMap({ employees = [], branches = [], height = "100%"
           </Circle>
         ))}
 
-        {/* Fading last-hour trail behind each marker */}
-        {withLoc.map((e) => {
-          const pts = e.trail || [];
-          if (pts.length < 2) return null;
-          const c = colorFor(e.user_id);
-          const n = pts.length - 1;
-          return pts.slice(1).map((p, i) => {
-            const opacity = 0.15 + 0.7 * ((i + 1) / n); // older = fainter, newest = strongest
+        {tracks.map(({ emp, cleaned }) => {
+          if (cleaned.points.length < 2) return null;
+          const c = colorFor(emp.user_id);
+          const n = cleaned.points.length - 1;
+          return cleaned.points.slice(1).map((p, i) => {
+            const opacity = 0.15 + 0.7 * ((i + 1) / n);
+            const positions = [
+              [cleaned.smoothed[i].lat, cleaned.smoothed[i].lng],
+              [cleaned.smoothed[i + 1].lat, cleaned.smoothed[i + 1].lng],
+            ];
+            if (p.gapBefore) {
+              return (
+                <Polyline
+                  key={`${emp.user_id}-gap-${i}`}
+                  positions={positions}
+                  pathOptions={{ color: "#C2410C", weight: 4, opacity: 0.95, dashArray: "8 8" }}
+                >
+                  <Tooltip>
+                    <div className="font-mono text-[10px]">{t("map.gap", { mins: Math.max(1, Math.round((p.gapSeconds || 0) / 60)) })}</div>
+                  </Tooltip>
+                </Polyline>
+              );
+            }
             return (
               <Polyline
-                key={`${e.user_id}-trail-${i}`}
-                positions={[[pts[i].lat, pts[i].lng], [p.lat, p.lng]]}
+                key={`${emp.user_id}-trail-${i}`}
+                positions={positions}
                 pathOptions={{ color: c, weight: 4, opacity, lineCap: "round" }}
               />
             );
           });
         })}
 
-        {/* Worker markers */}
-        {withLoc.map((e) => {
-          const status = e.outside_zone ? "#FF3B30" : e.on_break ? "#F5A524" : "#00E676";
+        {tracks.map(({ emp, cleaned }) => cleaned.points.map((p, i) => {
+          const radius = displayAccuracy(p.accuracy);
+          if (radius == null) return null;
           return (
+            <Circle
+              key={`${emp.user_id}-acc-${p.ping_id || i}`}
+              center={[p.lat, p.lng]}
+              radius={radius}
+              pathOptions={{ color: colorFor(emp.user_id), weight: 1, opacity: 0.35, fillOpacity: 0.05 }}
+            />
+          );
+        }))}
+
+        {withLoc.map(({ emp, cleaned }) => {
+          const last = cleaned.points[cleaned.points.length - 1];
+          const lat = emp.lat ?? last?.lat;
+          const lng = emp.lng ?? last?.lng;
+          if (lat == null || lng == null) return null;
+          const status = emp.outside_zone ? "#FF3B30" : emp.on_break ? "#F5A524" : "#00E676";
+          const acc = displayAccuracy(emp.accuracy ?? last?.accuracy);
+          return (
+            <Fragment key={`${emp.user_id}-marker`}>
+            {acc != null && (
+              <Circle
+                center={[lat, lng]}
+                radius={acc}
+                pathOptions={{ color: colorFor(emp.user_id), weight: 1, opacity: 0.55, fillOpacity: 0.08 }}
+              />
+            )}
             <CircleMarker
-              key={e.user_id}
-              center={[e.lat, e.lng]}
+              center={[lat, lng]}
               radius={9}
-              pathOptions={{ color: colorFor(e.user_id), fillColor: status, fillOpacity: 1, weight: 4 }}
+              pathOptions={{ color: colorFor(emp.user_id), fillColor: status, fillOpacity: 1, weight: 4 }}
             >
               <Tooltip direction="top" offset={[0, -10]} opacity={1} className="kelasa-map-label">
                 <div className="font-mono text-[10px] font-semibold">
-                  {e.name}{e.outside_zone ? " · outside area" : e.on_break ? " · break" : ""}
+                  {emp.name}{emp.outside_zone ? " · outside area" : emp.on_break ? " · break" : ""}
+                  {emp.accuracy != null ? ` · ${t("map.accuracy", { m: Math.round(emp.accuracy) })}` : ""}
                 </div>
               </Tooltip>
             </CircleMarker>
+            </Fragment>
           );
         })}
 
         <FitOnce points={boundsPoints}/>
       </MapContainer>
+      <MapLegend hidden={hidden}/>
     </div>
   );
 }

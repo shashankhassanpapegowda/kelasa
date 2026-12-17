@@ -1,4 +1,5 @@
 // High-accuracy geolocation: one-shot best fix + a live watcher utility.
+import { LIVE_WATCH_OPTIONS } from "./trackSample.mjs";
 
 export function getAccuratePosition({
   desiredAccuracy = 50,
@@ -58,10 +59,11 @@ export function getAccuratePosition({
 
 /**
  * Continuous live position watcher. Calls onUpdate({lat,lng,accuracy,timestamp})
- * for every new GPS reading. Returns a stop() function.
- * Filters out coarse readings (>500m).
+ * for every new GPS reading while this page is open. Returns a stop() function.
+ * Coarse readings are forwarded so the UI can say the fix is weak. The duty
+ * sampler decides which ones are worth storing.
  */
-export function startLiveWatch(onUpdate, { maxAccuracy = 500 } = {}) {
+export function startLiveWatch(onUpdate, { maxAccuracy = Infinity } = {}) {
   if (!navigator.geolocation) return () => {};
   const watchId = navigator.geolocation.watchPosition(
     (pos) => {
@@ -74,7 +76,7 @@ export function startLiveWatch(onUpdate, { maxAccuracy = 500 } = {}) {
       });
     },
     (err) => console.warn("live watch error", err?.message),
-    { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 }
+    LIVE_WATCH_OPTIONS
   );
   return () => {
     try { navigator.geolocation.clearWatch(watchId); } catch (e) { /* noop */ }

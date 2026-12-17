@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import LiveMap from "@/components/LiveMap";
 import MapView from "@/components/MapView";
@@ -10,6 +10,7 @@ import { Broadcast, GpsFix, MapPin, Path as PathIcon } from "@phosphor-icons/rea
 import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import { purposeLabel } from "@/components/VisitLog";
 import { useI18n } from "@/lib/i18n";
+import { cleanTrack } from "@/lib/trackFilter.mjs";
 
 export default function LiveTab() {
   const { t } = useI18n();
@@ -47,6 +48,11 @@ export default function LiveTab() {
   };
 
   useEffect(() => { if (selectedEmp) openEmp(selectedEmp); /* eslint-disable-next-line */ }, [date]);
+
+  const drawnPingIds = useMemo(() => {
+    const kept = cleanTrack(empRoute.pings || []).points;
+    return new Set(kept.map((p) => p.ping_id).filter(Boolean));
+  }, [empRoute.pings]);
 
   return (
     <div data-testid="live-tab">
@@ -168,6 +174,9 @@ export default function LiveTab() {
                   <div>
                     <div className="font-mono text-xs">{fmtTime(p.timestamp)}</div>
                     <div className={`font-mono text-[10px] ${accClass(p.accuracy)}`}><GpsFix size={10} className="inline mr-0.5"/>{fmtAcc(p.accuracy)}</div>
+                    {p.ping_id && !drawnPingIds.has(p.ping_id) && (
+                      <div className="font-mono text-[10px] text-muted-foreground" data-testid={`ping-hidden-${p.ping_id}`}>{t("map.notDrawn")}</div>
+                    )}
                   </div>
                   <div className="font-mono text-[10px] text-muted-foreground">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</div>
                 </div>
