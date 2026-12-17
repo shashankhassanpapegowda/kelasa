@@ -1,3 +1,11 @@
 .App {
+    box-sizing: border-box;
     min-height: 100vh;
+    min-height: 100dvh;
+    /* Installed PWA: keep in-flow screens out of the notch and home indicator.
+       Insets are 0 unless viewport-fit=cover is set, so browsers and desktops stay put. */
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
 }

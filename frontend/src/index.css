@@ -197,4 +197,35 @@ html[lang="kn"] a {
 }
 @media (prefers-reduced-motion: reduce) {
   .celebrate-in, .celebrate-pop { animation: none; }
+  .kelasa-login .loading-bar::after { animation: none; width: 100%; }
+}
+
+/* Installed PWA safe areas. env() is 0 on desktop and in browsers that
+   already lay content out inside the safe area, so these match the
+   Tailwind utilities they override and do not move other screens. */
+@supports (border-bottom-width: env(safe-area-inset-bottom)) {
+  .fixed.inset-x-0 {
+    left: env(safe-area-inset-left);
+    right: env(safe-area-inset-right);
+  }
+  .fixed.inset-x-0.bottom-0 {
+    border-bottom-width: env(safe-area-inset-bottom);
+    border-bottom-style: solid;
+    border-bottom-color: transparent;
+  }
+  .fixed.bottom-16 {
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+  .sticky.top-0 {
+    top: env(safe-area-inset-top);
+  }
+  .sticky.top-0::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: env(safe-area-inset-top);
+    background: inherit;
+  }
 }
