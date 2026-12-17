@@ -3,9 +3,9 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import AuthPhoto from "@/components/AuthPhoto";
 import { useI18n } from "@/lib/i18n";
+import { pdfRejection } from "@/lib/documentFile.mjs";
 import { FileText, Trash, DownloadSimple, Eye } from "@phosphor-icons/react";
 
-const TYPES = ["aadhaar", "pan", "offer_letter", "certificate", "other"];
 const TYPE_KEY = {
   aadhaar: "docs.aadhaar",
   pan: "docs.pan",
@@ -14,7 +14,6 @@ const TYPE_KEY = {
   other: "docs.other",
 };
 const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
 
 const readFile = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -43,15 +42,20 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
   const { t, locale } = useI18n();
   const listUrl = userId ? `/admin/employees/${userId}/documents` : "/profile/me/documents";
   const [docs, setDocs] = useState(null);
-  const [docType, setDocType] = useState("aadhaar");
-  const [label, setLabel] = useState("");
-  const [note, setNote] = useState("");
+  const [requirements, setRequirements] = useState([]);
+  const [docType, setDocType] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef(null);
 
-  const load = () => api.get(listUrl).then(r => setDocs(r.data.documents || [])).catch(() => {
+  const load = () => api.get(listUrl).then(r => {
+    const listed = r.data.requirements || [];
+    setRequirements(listed);
+    setDocs(r.data.documents || []);
+    setDocType(current => (listed.some(item => item.key === current) ? current : (listed[0]?.key || "")));
+  }).catch(() => {
     toast.error(t("docs.loadFail"));
     setDocs([]);
+    setRequirements([]);
   });
   useEffect(() => { load(); }, [listUrl]);
 
@@ -59,11 +63,9 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const ext = (file.name.split(".").pop() || "").toLowerCase();
-    const okType = ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)
-      || ["pdf", "jpg", "jpeg", "png", "webp"].includes(ext);
-    if (!okType) return toast.error(t("docs.badType"));
+    if (pdfRejection(file)) return toast.error(t("docs.badType"));
     if (file.size > MAX_BYTES) return toast.error(t("docs.tooBig"));
+    if (!docType) return toast.error(t("docs.pick"));
     setBusy(true);
     try {
       const file_b64 = await readFile(file);
@@ -71,11 +73,8 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
         doc_type: docType,
         file_b64,
         filename: file.name,
-        label: label.trim() || null,
-        note: note.trim() || null,
+        content_type: file.type || "application/pdf",
       });
-      setLabel("");
-      setNote("");
       toast.success(t("docs.uploaded"));
       load();
       onChange?.();
@@ -84,6 +83,13 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const nameFor = (doc) => {
+    const listed = requirements.find(item => item.key === doc.doc_type);
+    if (listed?.name) return listed.name;
+    if (doc.label) return doc.label;
+    return t(TYPE_KEY[doc.doc_type] || "docs.other");
   };
 
   const remove = async (doc) => {
@@ -110,32 +116,27 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
       </div>
       <div className="p-4 space-y-4">
         <p className="text-[11px] text-muted-foreground">{t("docs.help")}</p>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <label className="block">
-            <span className="label-overline mb-1.5 block">{t("docs.type")}</span>
-            <select value={docType} onChange={e => setDocType(e.target.value)} data-testid="document-type"
-              className="w-full bg-background border border-border px-3 py-2 text-sm">
-              {TYPES.map(key => <option key={key} value={key}>{t(TYPE_KEY[key])}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label-overline mb-1.5 block">{t("docs.label")}</span>
-            <input value={label} onChange={e => setLabel(e.target.value)} placeholder={t("docs.labelPh")} data-testid="document-label"
-              className="w-full bg-background border border-border px-3 py-2 text-sm"/>
-          </label>
-        </div>
-        <label className="block">
-          <span className="label-overline mb-1.5 block">{t("docs.note")}</span>
-          <input value={note} onChange={e => setNote(e.target.value)} placeholder={t("docs.notePh")} data-testid="document-note"
-            className="w-full bg-background border border-border px-3 py-2 text-sm"/>
-        </label>
-        <div>
-          <input ref={ref} type="file" accept={ACCEPT} className="hidden" onChange={upload} data-testid="document-file"/>
-          <button type="button" onClick={() => ref.current?.click()} disabled={busy} data-testid="document-upload"
-            className="bg-foreground text-background px-4 py-2 text-sm hover:bg-primary transition-colors disabled:opacity-50">
-            {busy ? t("docs.uploading") : t("docs.upload")}
-          </button>
-        </div>
+        {requirements.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="document-none-listed">{t("docs.noneListed")}</p>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <label className="block flex-1">
+              <span className="label-overline mb-1.5 block">{t("docs.type")}</span>
+              <select value={docType} onChange={e => setDocType(e.target.value)} data-testid="document-type"
+                className="w-full bg-background border border-border px-3 py-2 text-sm">
+                {requirements.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
+              </select>
+            </label>
+            <div>
+              <input ref={ref} type="file" accept="application/pdf" className="hidden" onChange={upload} data-testid="document-file"/>
+              <button type="button" onClick={() => ref.current?.click()} disabled={busy || !docType} data-testid="document-upload"
+                className="bg-foreground text-background px-4 py-2 text-sm hover:bg-primary transition-colors disabled:opacity-50">
+                {busy ? t("docs.uploading") : t("docs.upload")}
+              </button>
+              <div className="text-[10px] text-muted-foreground mt-1">{t("docs.pdfOnly")}</div>
+            </div>
+          </div>
+        )}
         <div className="divide-y divide-border border border-border" data-testid="document-list">
           {(docs || []).map(doc => {
             const image = (doc.content_type || "").startsWith("image/");
@@ -148,9 +149,9 @@ export default function DocumentVault({ userId, canDelete = false, onChange }) {
                   <div className="w-12 h-12 border border-border grid place-items-center text-muted-foreground"><FileText size={18} weight="bold"/></div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium truncate">{doc.label || t(TYPE_KEY[doc.doc_type] || "docs.other")}</div>
+                  <div className="text-sm font-medium truncate">{nameFor(doc)}</div>
                   <div className="text-[10px] font-mono text-muted-foreground truncate">
-                    {t(TYPE_KEY[doc.doc_type] || "docs.other")} · {doc.filename} · {when(doc.created_at)}
+                    {doc.filename} · {when(doc.created_at)}
                   </div>
                   {doc.note && <div className="text-xs text-muted-foreground mt-0.5 truncate">{doc.note}</div>}
                 </div>

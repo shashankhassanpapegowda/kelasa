@@ -210,8 +210,12 @@ def _styles(font, size, primary):
 
 
 def _header(line, template, styles, accent, month):
-    legal = template.get("legal_name") or line.get("legal_name") or "Payslip"
-    bits = [Paragraph(escape(legal), styles["title"])]
+    branch = (line.get("branch_name") or "").strip()
+    legal = (template.get("legal_name") or line.get("legal_name") or "").strip()
+    title = legal or branch or "Payslip"
+    bits = [Paragraph(escape(title), styles["title"])]
+    if branch and branch.casefold() != title.casefold():
+        bits.append(Paragraph(escape(branch), styles["small"]))
     for row in template.get("address_lines") or []:
         if row:
             bits.append(Paragraph(escape(str(row)), styles["small"]))

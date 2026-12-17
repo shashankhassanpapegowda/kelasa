@@ -154,17 +154,16 @@ class TestRegularization:
         assert any(i["request_id"] == rid and i["name"] == "TEST_Iter19 Emp" for i in items)
         assert all(DB.users.find_one({"user_id": i["user_id"]}).get("department") != "Administration" or i["user_id"] == "user_testsub01"
                    for i in requests.get(f"{API}/admin/regularizations", params={"status": "all"}, headers=SUB).json()["items"])
-        # Corrections are admin-only. A sub-admin is refused before the note is checked.
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected"}, headers=SUB).status_code == 403
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved"}, headers=SUB).status_code == 403
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected"}, headers=ADMIN).status_code == 400
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected", "note": "  "}, headers=ADMIN).status_code == 400
+        # A sub-admin who covers this employee can approve. A rejection still needs a note.
+        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected"}, headers=SUB).status_code == 400
+        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected", "note": "  "}, headers=SUB).status_code == 400
         old = DB.attendance.find_one({"user_id": tmp_user["uid"], "date": when})
-        r = requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved", "note": "ok"}, headers=ADMIN)
+        r = requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved", "note": "ok"}, headers=SUB)
         assert r.status_code == 200, r.text
         assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved"}, headers=ADMIN).status_code == 400
         rec = DB.attendance.find_one({"user_id": tmp_user["uid"], "date": when})
         assert rec["regularized"] is True and rec["auto_closed"] is False
+        assert rec["regularized_by"] and rec["regularized_at"]
         assert rec["original_check_in"] == old["check_in"] and rec["original_check_out"] == old["check_out"]
         assert rec["check_in"].startswith(f"{when}T04:00") and rec["net_work_minutes"] == 510
         assert rec["late_by_minutes"] == 15  # 15 min grace

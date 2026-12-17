@@ -156,6 +156,7 @@ export const DayDetail = ({ day, today, onChanged, onOpenPhotos }) => {
       {day.regularization && (
         <div className="text-xs border border-border p-2" data-testid="day-correction-status">
           {t("day.correction")} {day.regularization.check_in}–{day.regularization.check_out}: <b>{t(`status.${day.regularization.status}`)}</b>
+          {day.regularization.decided_by_name && <span className="text-muted-foreground"> — {t("day.decidedBy", { name: day.regularization.decided_by_name })}</span>}
           {day.regularization.manager_note && <span className="text-muted-foreground"> — “{day.regularization.manager_note}”</span>}
         </div>
       )}

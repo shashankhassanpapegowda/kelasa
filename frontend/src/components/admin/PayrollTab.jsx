@@ -79,15 +79,17 @@ export default function PayrollTab() {
     finally { setBusy(false); }
   };
 
-  const download = async (kind, filename) => {
+  const downloadBlob = async (url, filename, params) => {
     try {
-      const res = await api.get(`/payroll/runs/${run.run_id}/export`, { params: { kind }, responseType: "blob" });
-      const url = URL.createObjectURL(res.data);
+      const res = await api.get(url, { params, responseType: "blob" });
+      const objectUrl = URL.createObjectURL(res.data);
       const a = document.createElement("a");
-      a.href = url; a.download = filename; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      a.href = objectUrl; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
     } catch { toast.error("Download failed"); }
   };
+
+  const download = (kind, filename) => downloadBlob(`/payroll/runs/${run.run_id}/export`, filename, { kind });
 
   const totals = useMemo(() => lines.reduce((acc, line) => {
     acc.gross += Number(line.gross || 0);
@@ -137,7 +139,7 @@ export default function PayrollTab() {
             {run && <button onClick={() => download("values", `salary-${month}-values.xlsx`)} className="border border-border px-3 py-2 text-sm">Values only</button>}
             {run && <button onClick={() => download("bank", `bank-${month}.csv`)} className="border border-border px-3 py-2 text-sm">Bank file</button>}
             {run && <button onClick={() => download("adjustments", `ded-add-${month}.csv`)} data-testid="payroll-download-adjustments" className="border border-border px-3 py-2 text-sm">DED/ADD</button>}
-            {run?.status === "published" && <button onClick={async () => { const res = await api.get(`/payroll/runs/${run.run_id}/payslips.zip`, { responseType: "blob" }); const url = URL.createObjectURL(res.data); const a = document.createElement("a"); a.href = url; a.download = `payslips-${month}.zip`; a.click(); }} className="border border-border px-3 py-2 text-sm">All payslips</button>}
+            {run && lines.length > 0 && <button onClick={() => downloadBlob(`/payroll/runs/${run.run_id}/payslips.zip`, `payslips-${branch?.name || "branch"}-${month}.zip`)} data-testid="payroll-download-slips" className="border border-border px-3 py-2 text-sm inline-flex items-center gap-1"><DownloadSimple size={14}/> Branch payslips</button>}
           </div>
           {run && <div className="text-xs uppercase tracking-[0.16em]" data-testid="payroll-status">{run.display_name || branch?.name} · {month} · {run.status}{run.imported ? " · imported" : ""}{run.superseded ? " · superseded" : ""} · v{run.version}</div>}
           {(missing.structure.length > 0 || missing.bank.length > 0) && (
@@ -155,7 +157,11 @@ export default function PayrollTab() {
                 {lines.map((line, index) => (
                   <tr key={line.line_id} onClick={() => setSelected(line)} data-testid={`payroll-row-${index}`} className={`border-t border-border cursor-pointer ${selected?.line_id === line.line_id ? "bg-[#0047FF]/10" : "hover:bg-secondary"}`}>
                     <td className="px-2 py-1.5">{index + 1}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{line.name} {(line.overridden || []).length > 0 && <span className="ml-1 border border-border px-1 text-[9px] uppercase" data-testid="payroll-overridden">Overridden</span>}{line.warnings?.length > 0 && <span className="ml-1 text-[#FF3B30]">!</span>}</td>
+                    <td className="px-2 py-1.5 whitespace-nowrap">
+                      {line.name} {(line.overridden || []).length > 0 && <span className="ml-1 border border-border px-1 text-[9px] uppercase" data-testid="payroll-overridden">Overridden</span>}{line.warnings?.length > 0 && <span className="ml-1 text-[#FF3B30]">!</span>}
+                      <button type="button" onClick={(e) => { e.stopPropagation(); downloadBlob(`/payroll/runs/${run.run_id}/lines/${line.line_id}.pdf`, `payslip-${line.name || "employee"}-${month}.pdf`); }}
+                        data-testid={`payroll-slip-${index}`} className="ml-2 border border-border px-1.5 py-0.5 text-[10px] uppercase">PDF</button>
+                    </td>
                     <td className="px-2 py-1.5 font-mono">{line.account_masked}</td>
                     <td className="px-2 py-1.5 font-mono">{line.uan || ""}</td>
                     <td className="px-2 py-1.5">{line.nwd}</td>

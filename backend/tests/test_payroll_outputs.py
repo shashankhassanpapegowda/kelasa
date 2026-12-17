@@ -46,6 +46,14 @@ def test_sample_payslip_lists_ta_and_adjustment_reasons():
     assert "Incentive" in text
     assert "Advance recovery" in text
     assert "Paid by employer" in text
+    assert "Gyarahalli Thammayya World Academy (Vijaynagar)" in text
+    assert "GT World Academy (Vijaynagar)" in text
+
+    branch_only = sample_payslip({}, default_settings(), "SV College of Engineering")
+    branch_only["legal_name"] = ""
+    branch_pdf = render_payslip(branch_only, {"legal_name": "", "header_text": "Payslip"})
+    branch_text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(branch_pdf)).pages)
+    assert "SV College of Engineering" in branch_text
 
 
 def test_import_maps_sa_to_ta_and_reads_fixed_from_formula():
