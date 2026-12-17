@@ -115,7 +115,7 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
               className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium disabled:opacity-50">Save Geofence</button>
             {branch.lat != null && (
               <button onClick={() => save(true)} disabled={busy} data-testid="branch-clear-btn"
-                className="border border-border px-4 py-3 hover:border-[#FF3B30] hover:text-[#FF3B30]">Remove Geofence</button>
+                className="border border-border px-4 py-3 hover:border-danger hover:text-danger">Remove Geofence</button>
             )}
             <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">Cancel</button>
           </div>

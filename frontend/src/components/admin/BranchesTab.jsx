@@ -41,13 +41,13 @@ export default function BranchesTab() {
 
   return (
     <div className="space-y-6" data-testid="branches-tab">
-      <div className={`border p-4 text-sm ${fenced.length ? "border-[#0047FF]/40 bg-[#0047FF]/5" : "border-yellow-500/40 bg-yellow-500/5"}`} data-testid="geofence-status">
+      <div className={`border p-4 text-sm ${fenced.length ? "border-[#0047FF]/40 bg-primary/5" : "border-yellow-500/40 bg-yellow-500/5"}`} data-testid="geofence-status">
         {fenced.length
           ? <>Geofencing is <strong>on</strong>. Staff must be inside a pinned branch to check in or out. {fieldStaff} field staff can check in from anywhere.</>
           : <>Geofencing is <strong>off</strong>. No branch has a location pinned yet, so staff can check in from anywhere. Pin at least one branch to turn it on.</>}
       </div>
       {branches.filter(b => !(b.lat != null && b.radius_m) && employees.some(e => e.site === b.name)).map(b => (
-        <div key={b.unit_id} className="border border-[#FF3B30]/50 bg-[#FF3B30]/5 p-3 text-sm" data-testid={`unpinned-warning-${b.unit_id}`}>
+        <div key={b.unit_id} className="border border-danger/50 bg-danger/5 p-3 text-sm" data-testid={`unpinned-warning-${b.unit_id}`}>
           <strong>{b.name}</strong> has {employees.filter(e => e.site === b.name).length} employee(s) but no pinned location.
           {fenced.length ? " They can only check in at another pinned branch until you pin it." : " Pin it so its staff check in at the right place."}
         </div>
@@ -99,7 +99,7 @@ function BranchRow({ branch, members, onEdit, onRemove }) {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-medium">{branch.name}</span>
             {fenced
-              ? <span className="text-[9px] font-mono uppercase tracking-wider bg-[#0047FF] text-white px-1.5 py-0.5" data-testid={`branch-radius-${branch.unit_id}`}>{branch.radius_m} M RADIUS</span>
+              ? <span className="text-[9px] font-mono uppercase tracking-wider bg-primary text-white px-1.5 py-0.5" data-testid={`branch-radius-${branch.unit_id}`}>{branch.radius_m} M RADIUS</span>
               : <span className="text-[9px] font-mono uppercase tracking-wider bg-yellow-400 text-black px-1.5 py-0.5">NOT PINNED</span>}
           </div>
           {branch.address && <div className="text-xs text-muted-foreground mt-0.5 truncate max-w-xl">{branch.address}</div>}
@@ -112,7 +112,7 @@ function BranchRow({ branch, members, onEdit, onRemove }) {
           <button onClick={onEdit} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`branch-edit-${branch.unit_id}`}>
             <PencilSimple size={11} weight="bold"/> {fenced ? "EDIT GEOFENCE" : "PIN LOCATION"}
           </button>
-          <button onClick={onRemove} className="text-muted-foreground hover:text-[#FF3B30]" data-testid={`branch-delete-${branch.unit_id}`}>
+          <button onClick={onRemove} className="text-muted-foreground hover:text-danger" data-testid={`branch-delete-${branch.unit_id}`}>
             <Trash size={14} weight="bold"/>
           </button>
         </div>

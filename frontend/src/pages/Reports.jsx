@@ -107,7 +107,7 @@ export default function Reports() {
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
               <div className="label-overline" data-testid="reports-overline">Workforce Analytics</div>
-              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">Reports</h1>
+              <h1 className="page-title">Reports</h1>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <label className="flex items-center gap-2 text-xs label-overline">
@@ -120,7 +120,7 @@ export default function Reports() {
                   className="bg-card border border-border px-2 py-1.5 text-sm font-mono"/>
               </label>
               <button onClick={load} className="border border-border bg-card px-3 py-1.5 text-sm hover:bg-secondary" data-testid="apply-range">Apply</button>
-              <span className="inline-flex items-center border border-border bg-card" data-testid="payroll-summary-group">
+              <span className="inline-flex flex-wrap items-center border border-border bg-card max-w-full" data-testid="payroll-summary-group">
                 <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="summary-month"
                   className="bg-transparent px-2 py-1.5 text-sm font-mono border-r border-border"/>
                 <button onClick={() => downloadSummary("xlsx")} data-testid="download-summary-xlsx"
@@ -163,8 +163,8 @@ export default function Reports() {
           {loading && <div className="loading-bar mt-2"/>}
 
           {/* Table */}
-          <div className="mt-6 border border-border bg-card overflow-x-auto">
-            <table className="w-full text-sm" data-testid="reports-table">
+          <div className="stack-wrap mt-6 border border-border bg-card overflow-x-auto">
+            <table className="stack-table w-full text-sm" data-testid="reports-table">
               <thead className="text-[10px] label-overline border-b border-border">
                 <tr>
                   <th className="text-left p-3">Employee</th>
@@ -183,30 +183,30 @@ export default function Reports() {
               <tbody>
                 {rows.map(r => (
                   <tr key={r.user_id} className="border-b border-border hover:bg-secondary/40" data-testid={`report-row-${r.user_id}`}>
-                    <td className="p-3">
+                    <td className="p-3" data-label="Employee">
                       <div className="font-medium">{r.name}</div>
-                      <div className="text-xs text-muted-foreground">{r.email}</div>
+                      <div className="text-xs text-muted-foreground break-all">{r.email}</div>
                     </td>
-                    <td className="p-3 font-mono text-xs">
+                    <td className="p-3 font-mono text-xs" data-label="Shift">
                       {r.shift_start ? `${r.shift_start}${r.shift_end ? ` – ${r.shift_end}` : ""}` : <span className="text-yellow-700">—</span>}
                       <div className="text-[10px] text-muted-foreground">brk {r.break_max_minutes}m</div>
                     </td>
-                    <td className="p-3 text-xs max-w-[220px]">{r.punch_branches || "—"}</td>
-                    <td className="p-3 font-mono text-right">{r.present_days}</td>
-                    <td className={`p-3 font-mono text-right ${r.absent_days > 0 ? "text-[#FF3B30]" : ""}`}>{r.absent_days}</td>
-                    <td className="p-3 font-mono text-right text-muted-foreground">{r.weekly_off_days} · {r.no_shift_days}</td>
-                    <td className={`p-3 font-mono text-right ${r.late_days > 0 ? "text-[#FF3B30]" : ""}`}>{r.late_days}</td>
-                    <td className={`p-3 font-mono text-right ${r.total_late_minutes > 0 ? "text-[#FF3B30]" : ""}`}>{r.total_late_minutes}</td>
-                    <td className="p-3 font-mono text-right font-semibold">
+                    <td className="p-3 text-xs max-w-[220px]" data-label="Punched at">{r.punch_branches || "—"}</td>
+                    <td className="p-3 font-mono text-right" data-label="Present">{r.present_days}</td>
+                    <td className={`p-3 font-mono text-right ${r.absent_days > 0 ? "text-danger" : ""}`} data-label="Absent">{r.absent_days}</td>
+                    <td className="p-3 font-mono text-right text-muted-foreground" data-label="Off · No shift">{r.weekly_off_days} · {r.no_shift_days}</td>
+                    <td className={`p-3 font-mono text-right ${r.late_days > 0 ? "text-danger" : ""}`} data-label="Late days">{r.late_days}</td>
+                    <td className={`p-3 font-mono text-right ${r.total_late_minutes > 0 ? "text-danger" : ""}`} data-label="Late mins">{r.total_late_minutes}</td>
+                    <td className="p-3 font-mono text-right font-semibold" data-label="Net work">
                       {fmtHm(r.total_work_minutes)}
                       {r.auto_closed_sessions > 0 && <div className="text-[10px] font-normal text-yellow-700" title="Sessions with a missed checkout were auto-closed at shift end (or 23:59)" data-testid={`auto-closed-${r.user_id}`}>{r.auto_closed_sessions} auto-closed</div>}
                     </td>
-                    <td className="p-3 font-mono text-right">{r.total_break_minutes}m</td>
-                    <td className={`p-3 font-mono text-right ${r.over_break_days > 0 ? "text-yellow-700" : ""}`}>{r.over_break_days}</td>
+                    <td className="p-3 font-mono text-right" data-label="Break">{r.total_break_minutes}m</td>
+                    <td className={`p-3 font-mono text-right ${r.over_break_days > 0 ? "text-yellow-800" : ""}`} data-label="Over-break">{r.over_break_days}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && !loading && (
-                  <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">No data for this date range.</td></tr>
+                  <tr><td colSpan={11} className="empty-state">No data for this date range.</td></tr>
                 )}
               </tbody>
             </table>
@@ -224,7 +224,7 @@ export default function Reports() {
 }
 
 const Tot = ({ label, value, testid, warn }) => (
-  <div className={`p-5 border-b lg:border-b-0 lg:border-r last:border-r-0 border-border ${warn ? "bg-[#FF3B30]/5" : ""}`}>
+  <div className={`p-5 border-b lg:border-b-0 lg:border-r last:border-r-0 border-border ${warn ? "bg-danger/5" : ""}`}>
     <div className="label-overline mb-1.5">{label}</div>
     <div className="font-mono text-2xl font-semibold tracking-tight" data-testid={testid}>{value}</div>
   </div>

@@ -58,7 +58,7 @@ export default function SalaryPage() {
       <main className="flex-1 px-4 sm:px-6 py-6 space-y-6 max-w-3xl">
         <div>
           <div className="label-overline">{t("salary.overline")}</div>
-          <h1 className="text-3xl font-semibold tracking-tight mt-1">{t("salary.title")}</h1>
+          <h1 className="page-title">{t("salary.title")}</h1>
         </div>
         <section className="border border-border bg-card p-4" data-testid="salary-structure">
           <div className="label-overline mb-2">{t("salary.structure")}</div>
@@ -80,18 +80,18 @@ export default function SalaryPage() {
           </div>
           <div className="divide-y divide-border">
             {(data.payslips || []).map(line => (
-              <div key={line.line_id} className="p-4 flex items-center justify-between gap-3" data-testid={`salary-row-${line.month}`}>
-                <div>
-                  <div className="font-medium">{monthName(line.month, locale)}{line.superseded && <span className="ml-2 text-[10px] border border-border px-1">{t("salary.superseded")}</span>}{line.imported && <span className="ml-2 text-[10px] border border-border px-1">{t("salary.imported")}</span>}</div>
+              <div key={line.line_id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid={`salary-row-${line.month}`}>
+                <div className="min-w-0">
+                  <div className="font-medium break-words">{monthName(line.month, locale)}{line.superseded && <span className="ml-2 text-xs border border-border px-1">{t("salary.superseded")}</span>}{line.imported && <span className="ml-2 text-xs border border-border px-1">{t("salary.imported")}</span>}</div>
                   <div className="text-xs text-muted-foreground">{t("salary.daysPaid", { days: line.ndp, net: money(line.atc) })}</div>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => download(line)} className="border border-border px-3 py-1.5 text-sm" data-testid={`salary-download-${line.month}`}>{t("salary.download")}</button>
-                  <button onClick={() => setQueryFor(line)} className="border border-border px-3 py-1.5 text-sm" data-testid={`salary-query-${line.month}`}>{t("salary.query")}</button>
+                  <button onClick={() => download(line)} className="flex-1 sm:flex-none border border-border px-3 text-sm" data-testid={`salary-download-${line.month}`}>{t("salary.download")}</button>
+                  <button onClick={() => setQueryFor(line)} className="flex-1 sm:flex-none border border-border px-3 text-sm" data-testid={`salary-query-${line.month}`}>{t("salary.query")}</button>
                 </div>
               </div>
             ))}
-            {(data.payslips || []).length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">{t("salary.empty")}</div>}
+            {(data.payslips || []).length === 0 && <div className="empty-state">{t("salary.empty")}</div>}
           </div>
         </section>
         {queryFor && (

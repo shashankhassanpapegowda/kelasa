@@ -51,8 +51,8 @@ export default function OverviewTab() {
         <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
           <span className="label-overline">Today by branch</span>
           <div className="flex flex-wrap gap-3 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-[#00E676]"/>On time</span>
-            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-[#FF3B30]"/>Late</span>
+            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-ok"/>On time</span>
+            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-danger"/>Late</span>
             <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-foreground/20"/>Absent</span>
           </div>
         </div>
@@ -69,15 +69,15 @@ export default function OverviewTab() {
                   </span>
                 </div>
                 <div className="mt-2 h-3 w-full bg-secondary flex overflow-hidden" aria-hidden="true">
-                  <div className="h-full bg-[#00E676]" style={{ width: width(row.present) }}/>
-                  <div className="h-full bg-[#FF3B30]" style={{ width: width(row.late) }}/>
+                  <div className="h-full bg-ok" style={{ width: width(row.present) }}/>
+                  <div className="h-full bg-danger" style={{ width: width(row.late) }}/>
                   <div className="h-full bg-foreground/15" style={{ width: width(row.absent) }}/>
                 </div>
               </div>
             );
           })}
           {insights && branches.length === 0 && <div className="p-6 text-sm text-muted-foreground">No staff in this view yet.</div>}
-          {!insights && <div className="p-6 text-sm text-muted-foreground">Loading…</div>}
+          {!insights && <div className="p-4"><div className="skeleton h-3 w-full mb-2"/><div className="skeleton h-3 w-4/5"/><span className="sr-only">Loading</span></div>}
         </div>
       </div>
 
@@ -100,7 +100,7 @@ export default function OverviewTab() {
             {(insights?.top_late || []).map(row => (
               <div key={row.user_id} className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="truncate">{row.name}<span className="block text-[10px] text-muted-foreground">{row.site}</span></span>
-                <span className="font-mono text-xs text-[#FF3B30] shrink-0">+{row.late_by_minutes}m</span>
+                <span className="font-mono text-xs text-danger shrink-0">+{row.late_by_minutes}m</span>
               </div>
             ))}
             {insights && (insights.top_late || []).length === 0 && <div className="text-sm text-muted-foreground">No late arrivals.</div>}
@@ -151,8 +151,8 @@ export default function OverviewTab() {
             <span className="font-mono text-xs text-muted-foreground">{attendance.length} SESSIONS</span>
           </div>
         </div>
-        <div className="max-h-[520px] overflow-auto" data-testid="attendance-log">
-          <table className="w-full text-sm">
+        <div className="stack-wrap max-h-[520px] overflow-auto" data-testid="attendance-log">
+          <table className="stack-table w-full text-sm">
             <thead className="text-[10px] label-overline">
               <tr className="border-b border-border">
                 <th className="text-left p-3">Employee</th>
@@ -164,7 +164,7 @@ export default function OverviewTab() {
             <tbody>
               {attendance.map(r => (
                 <tr key={r.record_id} className="border-b border-border hover:bg-secondary/40">
-                  <td className="p-3">
+                  <td className="p-3" data-label="Employee">
                     <div className="font-medium">{r.name || r.user_id}</div>
                     <div className="text-xs text-muted-foreground">{r.email}</div>
                     <div className="text-[10px] font-mono text-muted-foreground mt-0.5 space-y-0.5">
@@ -189,15 +189,15 @@ export default function OverviewTab() {
                       )}
                     </div>
                   </td>
-                  <td className="p-3 font-mono text-xs">
+                  <td className="p-3 font-mono text-xs" data-label="In / Out">
                     <div className="flex items-center gap-1.5">
                       <span>{fmtTime(r.check_in)}</span>
-                      {r.late_by_minutes > 0 && <span className="text-[9px] uppercase bg-[#FF3B30]/15 text-[#FF3B30] px-1">+{r.late_by_minutes}m</span>}
+                      {r.late_by_minutes > 0 && <span className="text-[9px] uppercase bg-danger/15 text-danger px-1">+{r.late_by_minutes}m</span>}
                       <OfflineSyncBadge record={r}/>
                     </div>
                     <div className={`text-[10px] ${accClass(r.check_in_accuracy)}`}>{fmtAcc(r.check_in_accuracy)}</div>
                     <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                      {r.check_out ? fmtTime(r.check_out) : <span className="text-[#00E676]">live</span>}
+                      {r.check_out ? fmtTime(r.check_out) : <span className="text-ok-ink">live</span>}
                       {r.early_by_minutes > 0 && <span className="text-[9px] uppercase bg-[#FEF3C7] text-[#B45309] px-1" data-testid={`early-${r.record_id}`}>{r.early_by_minutes}m early</span>}
                     </div>
                     {r.total_break_minutes > 0 && (
@@ -206,8 +206,8 @@ export default function OverviewTab() {
                       </div>
                     )}
                   </td>
-                  <td className="p-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <td className="p-3" data-label="Photos">
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end md:justify-start">
                       <PunchProof record={r} prefix="check_in" className="w-9 h-9 object-cover" testId={`photo-in-${r.record_id}`}
                         onOpen={(path) => setPhotoModal({ path, label: "Check-In", record: r, kind: "in" })}/>
                       <PunchProof record={r} prefix="check_out" className="w-9 h-9 object-cover" testId={`photo-out-${r.record_id}`}
@@ -217,11 +217,11 @@ export default function OverviewTab() {
                         && <span className="text-xs text-muted-foreground">—</span>}
                     </div>
                   </td>
-                  <td className="p-3 font-mono text-right">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</td>
+                  <td className="p-3 font-mono text-right" data-label="Net">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</td>
                 </tr>
               ))}
               {attendance.length === 0 && (
-                <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">No sessions on this date.</td></tr>
+                <tr><td colSpan={4} className="empty-state">No sessions on this date.</td></tr>
               )}
             </tbody>
           </table>

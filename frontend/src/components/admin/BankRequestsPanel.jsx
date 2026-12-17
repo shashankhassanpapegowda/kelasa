@@ -42,9 +42,9 @@ export default function BankRequestsPanel() {
             </div>
             <div className="flex gap-2">
               <button onClick={() => decide(r, "approved")} data-testid={`bank-approve-${r.request_id}`}
-                className="bg-[#00A86B] text-white px-3 py-1.5 text-xs inline-flex items-center gap-1"><Check size={12} weight="bold"/> Approve</button>
+                className="bg-ok text-white px-3 py-1.5 text-xs inline-flex items-center gap-1"><Check size={12} weight="bold"/> Approve</button>
               <button onClick={() => decide(r, "rejected")} data-testid={`bank-reject-${r.request_id}`}
-                className="border border-border bg-card px-3 py-1.5 text-xs inline-flex items-center gap-1 hover:border-[#FF3B30] hover:text-[#FF3B30]"><X size={12} weight="bold"/> Reject</button>
+                className="border border-border bg-card px-3 py-1.5 text-xs inline-flex items-center gap-1 hover:border-danger hover:text-danger"><X size={12} weight="bold"/> Reject</button>
             </div>
           </div>
         ))}

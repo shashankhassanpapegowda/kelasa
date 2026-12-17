@@ -151,7 +151,7 @@ export default function NoticesTab() {
                   {a.pinned && <PushPin size={13} weight="fill" className="text-primary"/>}
                   <span className="text-sm font-medium">{a.title}</span>
                 </div>
-                <button onClick={() => remove(a)} className="text-muted-foreground hover:text-[#FF3B30]" data-testid={`delete-notice-${a.announcement_id}`}>
+                <button onClick={() => remove(a)} className="text-muted-foreground hover:text-danger" data-testid={`delete-notice-${a.announcement_id}`}>
                   <Trash size={14} weight="bold"/>
                 </button>
               </div>

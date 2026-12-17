@@ -114,9 +114,9 @@ export default function PayrollTab() {
         <label className="block"><div className="label-overline">Month</div>
           <input type="month" value={month} onChange={e => setMonth(e.target.value)} className={field} data-testid="payroll-month"/>
         </label>
-        <div className="flex border border-border" data-testid="payroll-views">
+        <div className="flex flex-wrap border border-border max-w-full" data-testid="payroll-views">
           {[["register", "Register"], ["settings", "Branch settings"], ["template", "Payslip template"], ["import", "Import"], ["structures", "Structures"]].map(([id, text]) => (
-            <button key={id} onClick={() => setView(id)} data-testid={`payroll-view-${id}`} className={`px-3 py-2 text-xs uppercase tracking-[0.14em] ${view === id ? "bg-foreground text-background" : ""}`}>{text}</button>
+            <button key={id} onClick={() => setView(id)} data-testid={`payroll-view-${id}`} className={`px-3 py-2 text-sm ${view === id ? "bg-foreground text-background" : ""}`}>{text}</button>
           ))}
         </div>
       </div>
@@ -133,7 +133,7 @@ export default function PayrollTab() {
           <div className="flex flex-wrap gap-2">
             <button onClick={generate} disabled={busy || !branchId} data-testid="payroll-generate" className="bg-foreground text-background px-4 py-2 text-sm">Generate draft</button>
             {run?.status === "draft" && <button onClick={() => act(`/payroll/runs/${run.run_id}/approve`, "Approved")} data-testid="payroll-approve" className="border border-border px-3 py-2 text-sm">Approve</button>}
-            {run?.status === "approved" && <button onClick={() => act(`/payroll/runs/${run.run_id}/publish`, "Published")} data-testid="payroll-publish" className="bg-[#0047FF] text-white px-3 py-2 text-sm">Publish</button>}
+            {run?.status === "approved" && <button onClick={() => act(`/payroll/runs/${run.run_id}/publish`, "Published")} data-testid="payroll-publish" className="bg-primary text-white px-3 py-2 text-sm">Publish</button>}
             {run?.status === "published" && <button onClick={async () => { setBusy(true); try { const r = await api.post(`/payroll/runs/${run.run_id}/revise`); setRun(r.data.run); setLines(r.data.lines || []); toast.success("Revision opened"); } catch (e) { toast.error(e?.response?.data?.detail || "Could not revise"); } finally { setBusy(false); } }} data-testid="payroll-revise" className="border border-border px-3 py-2 text-sm">Revise</button>}
             {run && <button onClick={() => download("register", `salary-${month}.xlsx`)} data-testid="payroll-download-register" className="border border-border px-3 py-2 text-sm inline-flex items-center gap-1"><DownloadSimple size={14}/> Register</button>}
             {run && <button onClick={() => download("values", `salary-${month}-values.xlsx`)} className="border border-border px-3 py-2 text-sm">Values only</button>}
@@ -143,40 +143,40 @@ export default function PayrollTab() {
           </div>
           {run && <div className="text-xs uppercase tracking-[0.16em]" data-testid="payroll-status">{run.display_name || branch?.name} · {month} · {run.status}{run.imported ? " · imported" : ""}{run.superseded ? " · superseded" : ""} · v{run.version}</div>}
           {(missing.structure.length > 0 || missing.bank.length > 0) && (
-            <div className="border border-[#FF3B30]/40 bg-[#FF3B30]/5 p-3 text-sm" data-testid="payroll-missing">
+            <div className="border border-danger/40 bg-danger/5 p-3 text-sm" data-testid="payroll-missing">
               {missing.structure.length > 0 && <div>No salary structure: {missing.structure.map(p => p.name).join(", ")}</div>}
               {missing.bank.length > 0 && <div>No bank account: {missing.bank.map(p => p.name).join(", ")}</div>}
             </div>
           )}
-          <div className="overflow-x-auto border border-border bg-card" data-testid="payroll-register">
-            <table className="text-xs min-w-max w-full">
+          <div className="stack-wrap overflow-x-auto border border-border bg-card" data-testid="payroll-register">
+            <table className="stack-table text-xs min-w-max w-full">
               <thead className="bg-[#0D0D12] text-white">
                 <tr>{["SL", "Name", "A/C", "UAN", "NWD", "NDP", ...codes, "GROSS", "(E)ESI R", "ESI R", "E(PF) R", "PF (R)", "PT", "DED/ADD", "FINAL", "ATC", "CTC"].map(h => <th key={h} className="px-2 py-2 text-left font-medium whitespace-nowrap">{h}</th>)}</tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => (
-                  <tr key={line.line_id} onClick={() => setSelected(line)} data-testid={`payroll-row-${index}`} className={`border-t border-border cursor-pointer ${selected?.line_id === line.line_id ? "bg-[#0047FF]/10" : "hover:bg-secondary"}`}>
-                    <td className="px-2 py-1.5">{index + 1}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">
-                      {line.name} {(line.overridden || []).length > 0 && <span className="ml-1 border border-border px-1 text-[9px] uppercase" data-testid="payroll-overridden">Overridden</span>}{line.warnings?.length > 0 && <span className="ml-1 text-[#FF3B30]">!</span>}
+                  <tr key={line.line_id} onClick={() => setSelected(line)} data-testid={`payroll-row-${index}`} className={`border-t border-border cursor-pointer ${selected?.line_id === line.line_id ? "bg-primary/10" : "hover:bg-secondary"}`}>
+                    <td className="px-2 py-1.5" data-label="SL">{index + 1}</td>
+                    <td className="px-2 py-1.5 whitespace-nowrap" data-label="Name">
+                      {line.name} {(line.overridden || []).length > 0 && <span className="ml-1 border border-border px-1 text-[9px] uppercase" data-testid="payroll-overridden">Overridden</span>}{line.warnings?.length > 0 && <span className="ml-1 text-danger">!</span>}
                       <button type="button" onClick={(e) => { e.stopPropagation(); downloadBlob(`/payroll/runs/${run.run_id}/lines/${line.line_id}.pdf`, `payslip-${line.name || "employee"}-${month}.pdf`); }}
                         data-testid={`payroll-slip-${index}`} className="ml-2 border border-border px-1.5 py-0.5 text-[10px] uppercase">PDF</button>
                     </td>
-                    <td className="px-2 py-1.5 font-mono">{line.account_masked}</td>
-                    <td className="px-2 py-1.5 font-mono">{line.uan || ""}</td>
-                    <td className="px-2 py-1.5">{line.nwd}</td>
-                    <td className="px-2 py-1.5">{line.ndp}{line.ndp_overridden ? "*" : ""}</td>
-                    {codes.map(code => <td key={code} className="px-2 py-1.5 text-right">{money(line.earnings?.[code])}</td>)}
-                    <td className="px-2 py-1.5 text-right">{money(line.gross)}</td>
-                    <td className="px-2 py-1.5 text-right">{line.e_esi_r}</td>
-                    <td className="px-2 py-1.5 text-right">{line.esi_r}</td>
-                    <td className="px-2 py-1.5 text-right">{line.e_pf_r}</td>
-                    <td className="px-2 py-1.5 text-right">{line.pf_r}</td>
-                    <td className="px-2 py-1.5 text-right">{line.pt}</td>
-                    <td className="px-2 py-1.5 text-right">{money(line.ded_add)}</td>
-                    <td className="px-2 py-1.5 text-right">{money(line.final)}</td>
-                    <td className="px-2 py-1.5 text-right">{line.atc}</td>
-                    <td className="px-2 py-1.5 text-right">{money(line.ctc)}</td>
+                    <td className="px-2 py-1.5 font-mono" data-label="A/C">{line.account_masked}</td>
+                    <td className="px-2 py-1.5 font-mono" data-label="UAN">{line.uan || ""}</td>
+                    <td className="px-2 py-1.5" data-label="NWD">{line.nwd}</td>
+                    <td className="px-2 py-1.5" data-label="NDP">{line.ndp}{line.ndp_overridden ? "*" : ""}</td>
+                    {codes.map(code => <td key={code} data-label={code} className="px-2 py-1.5 text-right">{money(line.earnings?.[code])}</td>)}
+                    <td className="px-2 py-1.5 text-right" data-label="GROSS">{money(line.gross)}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="(E)ESI R">{line.e_esi_r}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="ESI R">{line.esi_r}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="E(PF) R">{line.e_pf_r}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="PF (R)">{line.pf_r}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="PT">{line.pt}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="DED/ADD">{money(line.ded_add)}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="FINAL">{money(line.final)}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="ATC">{line.atc}</td>
+                    <td className="px-2 py-1.5 text-right" data-label="CTC">{money(line.ctc)}</td>
                   </tr>
                 ))}
                 {lines.length > 0 && (
@@ -184,18 +184,18 @@ export default function PayrollTab() {
                     <td className="px-2 py-2" colSpan={4}>Total · {lines.length}</td>
                     <td/><td/>
                     {codes.map(code => <td key={code}/>)}
-                    <td className="px-2 py-2 text-right">{money(totals.gross)}</td>
+                    <td className="px-2 py-2 text-right" data-label="GROSS">{money(totals.gross)}</td>
                     <td colSpan={4}/>
-                    <td className="px-2 py-2 text-right">{money(totals.pt)}</td>
-                    <td className="px-2 py-2 text-right">{money(totals.ded)}</td>
-                    <td className="px-2 py-2 text-right">{money(totals.final)}</td>
-                    <td className="px-2 py-2 text-right">{money(totals.atc)}</td>
-                    <td className="px-2 py-2 text-right">{money(totals.ctc)}</td>
+                    <td className="px-2 py-2 text-right" data-label="PT">{money(totals.pt)}</td>
+                    <td className="px-2 py-2 text-right" data-label="DED/ADD">{money(totals.ded)}</td>
+                    <td className="px-2 py-2 text-right" data-label="FINAL">{money(totals.final)}</td>
+                    <td className="px-2 py-2 text-right" data-label="ATC">{money(totals.atc)}</td>
+                    <td className="px-2 py-2 text-right" data-label="CTC">{money(totals.ctc)}</td>
                   </tr>
                 )}
               </tbody>
             </table>
-            {lines.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">No payroll for this branch and month yet.</div>}
+            {lines.length === 0 && <div className="empty-state">No payroll for this branch and month yet.</div>}
           </div>
           {selected && run?.status === "draft" && <LineEditor line={selected} onSaved={async (updated) => { setLines(rows => rows.map(row => row.line_id === updated.line_id ? updated : row)); setSelected(updated); }}/>}
           {selected && run?.status !== "draft" && <div className="text-sm text-muted-foreground">This version is locked. Revise a published month to edit it.</div>}
@@ -229,7 +229,7 @@ function LineEditor({ line, onSaved }) {
   return (
     <div className="border border-border bg-card p-4 space-y-3" data-testid="payroll-line-editor">
       <div className="font-medium">{line.name}</div>
-      {(line.warnings || []).map((w, i) => <div key={i} className="text-sm text-[#FF3B30]">{w}</div>)}
+      {(line.warnings || []).map((w, i) => <div key={i} className="text-sm text-danger">{w}</div>)}
       <div className="flex flex-wrap gap-3 items-end">
         <label className="block"><div className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Days paid</div><input value={ndp} onChange={e => setNdp(e.target.value)} className={field} data-testid="payroll-ndp"/></label>
         <label className="block flex-1 min-w-[12rem]"><div className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Reason if you override</div><input value={reason} onChange={e => setReason(e.target.value)} className={`${field} w-full`} data-testid="payroll-ndp-reason"/></label>

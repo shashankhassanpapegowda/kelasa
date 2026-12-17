@@ -21,7 +21,7 @@ export const Field = ({ label, children, hint }) => (
   <div>
     <label className="label-overline mb-1.5 block">{label}</label>
     {children}
-    {hint && <div className="text-[10px] text-muted-foreground mt-1">{hint}</div>}
+    {hint && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
   </div>
 );
 
@@ -65,7 +65,7 @@ export default function ProfilePage() {
       <AppHeader/>
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="profile-page">
         <div className="label-overline">{t("profile.overline")}</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("profile.title")}</h1>
+        <h1 className="page-title">{t("profile.title")}</h1>
         <div className="mt-4 border border-border bg-card p-4 flex items-center justify-between gap-3 flex-wrap" data-testid="profile-language">
           <div className="min-w-0">
             <div className="text-sm font-medium">{t("profile.language")}</div>
@@ -135,7 +135,7 @@ function AvatarSection({ p, onChange }) {
               {busy ? t("profile.uploading") : p.avatar_path ? t("profile.changePhoto") : t("profile.uploadPhoto")}
             </button>
             {p.avatar_path && (
-              <button onClick={remove} className="border border-border px-2 py-1.5 hover:text-[#FF3B30]" data-testid="profile-avatar-remove"><Trash size={14} weight="bold"/></button>
+              <button onClick={remove} className="border border-border px-2 py-1.5 hover:text-danger" data-testid="profile-avatar-remove"><Trash size={14} weight="bold"/></button>
             )}
           </div>
         </div>
@@ -356,12 +356,12 @@ function BankSection({ p, reload }) {
         <div className="border border-yellow-500/50 bg-yellow-500/5 p-3 text-sm" data-testid="bank-pending">
           <div className="flex items-center gap-2 font-medium"><Clock size={14} weight="bold" className="text-yellow-600"/> {t("profile.waitingAdmin")}</div>
           <div className="text-xs text-muted-foreground mt-1 font-mono">{pending.account_holder} · ••{pending.account_number.slice(-4)} · {pending.ifsc}</div>
-          <button onClick={cancel} className="mt-2 text-[10px] label-overline hover:text-[#FF3B30]" data-testid="bank-withdraw-btn">{t("profile.withdraw")}</button>
+          <button onClick={cancel} className="mt-2 text-[10px] label-overline hover:text-danger" data-testid="bank-withdraw-btn">{t("profile.withdraw")}</button>
         </div>
       )}
       {!pending && last && ["approved", "rejected"].includes(last.status) && (
         <div className="text-xs flex items-start gap-1.5" data-testid="bank-last-decision">
-          {last.status === "approved" ? <CheckCircle size={14} weight="fill" className="text-[#00A86B]"/> : <XCircle size={14} weight="fill" className="text-[#FF3B30]"/>}
+          {last.status === "approved" ? <CheckCircle size={14} weight="fill" className="text-ok-ink"/> : <XCircle size={14} weight="fill" className="text-danger"/>}
           <span>{t("profile.lastChange", { last4: last.account_number.slice(-4), status: last.status, by: last.decided_by })}{last.note ? ` — "${last.note}"` : ""}</span>
         </div>
       )}

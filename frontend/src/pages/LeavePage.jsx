@@ -10,8 +10,8 @@ import { useI18n } from "@/lib/i18n";
 
 const STATUS_STYLE = {
   pending: "bg-yellow-400 text-black",
-  approved: "bg-[#00E676] text-black",
-  rejected: "bg-[#FF3B30] text-white",
+  approved: "bg-ok text-black",
+  rejected: "bg-danger text-white",
   cancelled: "bg-secondary text-muted-foreground",
 };
 
@@ -100,7 +100,7 @@ export default function LeavePage() {
       <main className="flex-1">
         <div className="px-4 sm:px-6 py-6">
           <div className="label-overline" data-testid="leave-overline">{t("leave.overline")}</div>
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("leave.title")}</h1>
+          <h1 className="page-title">{t("leave.title")}</h1>
 
           <div className="mt-6"><PhoneAlertsCard audience="employee" refreshKey={pushKey}/></div>
 
@@ -151,7 +151,7 @@ export default function LeavePage() {
                 </label>
                 <p className="text-xs text-muted-foreground">{t("leave.rule")}</p>
                 {sandwich && preview?.warning_dates?.length > 0 && (
-                  <div className="text-sm border border-[#FF3B30]/40 bg-[#FF3B30]/10 px-3 py-2" data-testid="sandwich-lop-warning">
+                  <div className="text-sm border border-danger/40 bg-danger/10 px-3 py-2" data-testid="sandwich-lop-warning">
                     {t("leave.sandwich", { dates: preview.warning_dates.map(d => fmtDay(d)).join(", ") })}
                   </div>
                 )}
@@ -196,13 +196,13 @@ export default function LeavePage() {
                       )}
                     </div>
                     {(r.status === "pending" || r.status === "approved") && (
-                      <button onClick={() => cancel(r)} className="text-[10px] label-overline text-muted-foreground hover:text-[#FF3B30] inline-flex items-center gap-1" data-testid={`cancel-leave-${r.leave_id}`}>
+                      <button onClick={() => cancel(r)} className="text-[10px] label-overline text-muted-foreground hover:text-danger inline-flex items-center gap-1" data-testid={`cancel-leave-${r.leave_id}`}>
                         <X size={11} weight="bold"/> {t("leave.cancel")}
                       </button>
                     )}
                   </div>
                 ))}
-                {requests.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">{t("leave.empty")}</div>}
+                {requests.length === 0 && <div className="empty-state">{t("leave.empty")}</div>}
               </div>
             </div>
           </div>
@@ -229,7 +229,7 @@ export default function LeavePage() {
                 <Megaphone size={16} weight="bold" className="text-primary"/>
                 <span className="label-overline">{t("leave.notices")}</span>
                 {notices.some(a => a.unread) && (
-                  <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid="notices-unread-badge">
+                  <span className="bg-danger text-white text-[9px] font-mono px-1.5 py-0.5" data-testid="notices-unread-badge">
                     {t("notice.unreadCount", { count: notices.filter(a => a.unread).length })}
                   </span>
                 )}
@@ -240,7 +240,7 @@ export default function LeavePage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       {a.pinned && <PushPin size={13} weight="fill" className="text-primary"/>}
                       <span className="text-sm font-medium">{a.title}</span>
-                      {a.unread && <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid={`notice-unread-${a.announcement_id}`}>{t("notice.unread")}</span>}
+                      {a.unread && <span className="bg-danger text-white text-[9px] font-mono px-1.5 py-0.5" data-testid={`notice-unread-${a.announcement_id}`}>{t("notice.unread")}</span>}
                     </div>
                     {a.body && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{a.body}</p>}
                     <div className="text-[10px] font-mono text-muted-foreground mt-2 flex items-center gap-2 flex-wrap">

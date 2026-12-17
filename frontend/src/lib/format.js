@@ -26,9 +26,9 @@ export const fmtAcc = (m) => {
 
 export const accClass = (m) => {
   if (m == null) return "text-muted-foreground";
-  if (m > 200) return "text-[#FF3B30]";
+  if (m > 200) return "text-danger";
   if (m > 100) return "text-yellow-600";
-  return "text-[#00E676]";
+  return "text-ok-ink";
 };
 
 export const today = () => new Date().toISOString().slice(0, 10);

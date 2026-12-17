@@ -78,7 +78,7 @@ function UnitList({ title, units, value, setValue, onAdd, onRemove, testid }) {
         {units.map(u => (
           <div key={u.unit_id} className="p-3 flex items-center justify-between" data-testid={`${testid}-row-${u.unit_id}`}>
             <span className="text-sm">{u.name}</span>
-            <button onClick={() => onRemove(u)} className="text-muted-foreground hover:text-[#FF3B30]" data-testid={`${testid}-delete-${u.unit_id}`}>
+            <button onClick={() => onRemove(u)} className="text-muted-foreground hover:text-danger" data-testid={`${testid}-delete-${u.unit_id}`}>
               <Trash size={14} weight="bold"/>
             </button>
           </div>

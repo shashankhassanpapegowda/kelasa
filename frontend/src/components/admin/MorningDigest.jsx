@@ -37,8 +37,8 @@ export default function MorningDigest() {
         </div>
         <span className="text-[10px] font-mono text-muted-foreground">{dateLabel}</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" data-testid="morning-digest-branches">
+      <div className="stack-wrap overflow-x-auto">
+        <table className="stack-table w-full text-sm" data-testid="morning-digest-branches">
           <thead className="text-[10px] label-overline">
             <tr className="border-b border-border">
               <th className="text-left p-3">Branch</th>
@@ -50,10 +50,10 @@ export default function MorningDigest() {
           <tbody>
             {(data.branches || []).map(row => (
               <tr key={row.branch} className="border-b border-border" data-testid={`digest-branch-${row.branch}`}>
-                <td className="p-3 font-medium">{row.branch}</td>
-                <td className="p-3 text-right font-mono">{row.checked_in}</td>
-                <td className="p-3 text-right font-mono">{row.on_leave}</td>
-                <td className="p-3 text-right font-mono">{row.not_checked_in}</td>
+                <td className="p-3 font-medium" data-label="Branch">{row.branch}</td>
+                <td className="p-3 text-right font-mono" data-label="Checked in">{row.checked_in}</td>
+                <td className="p-3 text-right font-mono" data-label="On leave">{row.on_leave}</td>
+                <td className="p-3 text-right font-mono" data-label="Not in yet">{row.not_checked_in}</td>
               </tr>
             ))}
             {(data.branches || []).length === 0 && (
@@ -70,7 +70,7 @@ export default function MorningDigest() {
             {(data.late || []).map(row => (
               <li key={row.user_id} className="text-sm flex items-baseline justify-between gap-3" data-testid={`digest-late-${row.user_id}`}>
                 <span>{row.name} <span className="text-muted-foreground text-xs">{row.site}</span></span>
-                <span className="font-mono text-xs text-[#FF3B30]">{row.late_by_minutes}m · {fmtTime(row.check_in)}</span>
+                <span className="font-mono text-xs text-danger">{row.late_by_minutes}m · {fmtTime(row.check_in)}</span>
               </li>
             ))}
           </ul>

@@ -7,8 +7,8 @@ import { Check, X, Hourglass } from "@phosphor-icons/react";
 const STATUSES = ["pending", "approved", "rejected", "all"];
 const STATUS_STYLE = {
   pending: "bg-yellow-400 text-black",
-  approved: "bg-[#00E676] text-black",
-  rejected: "bg-[#FF3B30] text-white",
+  approved: "bg-ok text-black",
+  rejected: "bg-danger text-white",
   cancelled: "bg-secondary text-muted-foreground",
 };
 
@@ -96,11 +96,11 @@ export default function LeaveTab({ isAdmin, currentUserId, onDecided }) {
                 {r.status === "pending" && r.user_id !== currentUserId && (
                   <div className="flex items-center gap-2">
                     <button disabled={busy === r.leave_id} onClick={() => decide(r, "approved")} data-testid={`approve-${r.leave_id}`}
-                      className="bg-[#00E676] text-black px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-95 disabled:opacity-50">
+                      className="bg-ok text-black px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-95 disabled:opacity-50">
                       <Check size={14} weight="bold"/> Approve
                     </button>
                     <button disabled={busy === r.leave_id} onClick={() => decide(r, "rejected")} data-testid={`reject-${r.leave_id}`}
-                      className="border border-border px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#FF3B30] hover:text-[#FF3B30] disabled:opacity-50">
+                      className="border border-border px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 hover:border-danger hover:text-danger disabled:opacity-50">
                       <X size={14} weight="bold"/> Reject
                     </button>
                   </div>
@@ -112,14 +112,14 @@ export default function LeaveTab({ isAdmin, currentUserId, onDecided }) {
                 )}
               </div>
             ))}
-            {requests.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center" data-testid="leave-empty">No {status === "all" ? "" : status} leave requests.</div>}
+            {requests.length === 0 && <div className="empty-state" data-testid="leave-empty">No {status === "all" ? "" : status} leave requests.</div>}
           </div>
         </div>
       )}
 
       {view === "balances" && (
-        <div className="mt-4 border border-border bg-card overflow-x-auto" data-testid="leave-balances">
-          <table className="w-full text-sm min-w-[620px]">
+        <div className="stack-wrap mt-4 border border-border bg-card overflow-x-auto" data-testid="leave-balances">
+          <table className="stack-table w-full text-sm min-w-[620px]">
             <thead className="text-[10px] label-overline">
               <tr className="border-b border-border">
                 <th className="text-left p-3">Employee</th>
@@ -129,15 +129,15 @@ export default function LeaveTab({ isAdmin, currentUserId, onDecided }) {
             <tbody>
               {balances.rows?.map(row => (
                 <tr key={row.user_id} className="border-b border-border hover:bg-secondary/40">
-                  <td className="p-3">
+                  <td className="p-3" data-label="Employee">
                     <div className="font-medium">{row.name}</div>
                     <div className="text-xs text-muted-foreground">{row.department || "—"}</div>
                   </td>
-                  {row.balances.map(b => (
-                    <td key={b.type_id} className="p-3 text-right font-mono">
+                  {row.balances.map((b, i) => (
+                    <td key={b.type_id} data-label={balances.types?.[i]?.code || "Balance"} className="p-3 text-right font-mono">
                       {b.entitled == null ? <span className="text-muted-foreground">∞</span> : (
                         <>
-                          <span className={b.available <= 0 ? "text-[#FF3B30]" : ""}>{b.available}</span>
+                          <span className={b.available <= 0 ? "text-danger" : ""}>{b.available}</span>
                           <span className="text-muted-foreground text-xs">/{b.entitled}</span>
                         </>
                       )}

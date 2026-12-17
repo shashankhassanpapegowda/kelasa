@@ -67,11 +67,11 @@ export default function GeofenceAlerts({ onShowMap }) {
   if (!pending.length) return null;
 
   return (
-    <div className="mt-6 border-2 border-[#FF3B30] bg-[#FF3B30]/5" data-testid="geofence-alerts">
-      <div className="p-3 border-b border-[#FF3B30]/30 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[#FF3B30]">
+    <div className="mt-6 border-2 border-danger bg-danger/5" data-testid="geofence-alerts">
+      <div className="p-3 border-b border-danger/30 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-danger">
           <Siren size={16} weight="fill" className="animate-pulse"/>
-          <span className="label-overline text-[#FF3B30]">Left branch area · {pending.length}</span>
+          <span className="label-overline text-danger">Left branch area · {pending.length}</span>
         </div>
         <button onClick={toggleMute} className="text-[10px] label-overline inline-flex items-center gap-1 hover:text-foreground" data-testid="geofence-alerts-mute">
           {muted ? <SpeakerSlash size={13} weight="bold"/> : <SpeakerHigh size={13} weight="bold"/>} {muted ? "SOUND OFF" : "SOUND ON"}
@@ -84,7 +84,7 @@ export default function GeofenceAlerts({ onShowMap }) {
               <div className="text-sm font-medium flex items-center gap-2 flex-wrap">
                 {a.name}
                 {a.escalation_level > 0 && (
-                  <span className="text-[9px] font-mono uppercase tracking-wider bg-[#FF3B30] text-white px-1.5 py-0.5" data-testid={`geofence-alert-escalated-${a.alert_id}`}>
+                  <span className="text-[9px] font-mono uppercase tracking-wider bg-danger text-white px-1.5 py-0.5" data-testid={`geofence-alert-escalated-${a.alert_id}`}>
                     STILL OUTSIDE · {a.minutes_outside} MIN
                   </span>
                 )}

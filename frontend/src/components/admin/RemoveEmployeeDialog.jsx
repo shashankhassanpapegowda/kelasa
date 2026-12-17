@@ -18,7 +18,7 @@ export default function RemoveEmployeeDialog({ emp, onCancel, onConfirm }) {
         </div>
         <div className="flex gap-2 justify-end">
           <button onClick={onCancel} className="border border-border px-4 py-2 text-sm hover:bg-secondary" data-testid="remove-employee-cancel">Cancel</button>
-          <button onClick={onConfirm} disabled={!ok} className="bg-[#FF3B30] text-white px-4 py-2 text-sm disabled:opacity-40" data-testid="remove-employee-confirm-btn">Remove</button>
+          <button onClick={onConfirm} disabled={!ok} className="bg-danger text-white px-4 py-2 text-sm disabled:opacity-40" data-testid="remove-employee-confirm-btn">Remove</button>
         </div>
       </div>
     </div>,

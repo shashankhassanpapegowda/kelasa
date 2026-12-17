@@ -18,7 +18,7 @@ export const STATUS = {
 };
 
 const LEGEND = ["present", "absent", "leave", "half_day", "weekly_off", "holiday", "late", "punch_error"];
-const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEK = ["cal.mon", "cal.tue", "cal.wed", "cal.thu", "cal.fri", "cal.sat", "cal.sun"];
 
 export const Legend = () => {
   const { t } = useI18n();
@@ -42,7 +42,7 @@ export const CalendarGrid = ({ days, today, selected, onSelect }) => {
   return (
     <div data-testid="calendar-grid">
       <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 mb-2">
-        {WEEK.map(w => <div key={w} className="text-center text-xs sm:text-sm text-muted-foreground py-1">{w}</div>)}
+        {WEEK.map(w => <div key={w} className="text-center text-xs sm:text-sm text-muted-foreground py-1">{t(w)}</div>)}
       </div>
       <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
         {Array.from({ length: lead }).map((_, i) => <div key={`pad${i}`}/>)}

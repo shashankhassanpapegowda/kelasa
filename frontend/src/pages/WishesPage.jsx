@@ -6,8 +6,9 @@ import AppHeader from "@/components/AppHeader";
 import AuthPhoto from "@/components/AuthPhoto";
 import ChatNotice from "@/components/ChatNotice";
 import { resizeChatPhoto } from "@/lib/chatPhoto";
-import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle, ImageSquare, Prohibit } from "@phosphor-icons/react";
+import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle, ImageSquare, Prohibit, CaretLeft } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { EmptyState, LoadingBlock } from "@/components/ui/chrome";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -98,31 +99,36 @@ export default function WishesPage() {
       <AppHeader/>
       <main className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 py-8" data-testid="wishes-page">
         <div className="label-overline">{t("wish.overline")}</div>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{t("wish.title")}</h1>
+        <h1 className="page-title">{t("wish.title")}</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-xl">{t("wish.intro")}</p>
         <ChatNotice className="mt-2 max-w-xl"/>
         {meta.chat_enabled === false && (
-          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-company-off">{t("wish.companyOff")}</p>
+          <p className="mt-3 text-sm text-danger" data-testid="chat-company-off">{t("wish.companyOff")}</p>
         )}
         {meta.chat_disabled && (
-          <p className="mt-3 text-sm text-[#FF3B30]" data-testid="chat-account-off">{t("wish.accountOff")}</p>
+          <p className="mt-3 text-sm text-danger" data-testid="chat-account-off">{t("wish.accountOff")}</p>
         )}
-        {!items ? <div className="mt-8 text-sm text-muted-foreground">{t("common.loading")}</div> : items.length === 0 ? (
-          <div className="mt-8 border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="wishes-empty">
-            {t("wish.empty")}
-          </div>
+        {!items ? <div className="mt-8"><LoadingBlock label={t("common.loading")}/></div> : items.length === 0 ? (
+          <EmptyState testid="wishes-empty" className="mt-8 border border-border bg-card">{t("wish.empty")}</EmptyState>
         ) : (
           <div className="mt-8 grid md:grid-cols-[320px_1fr] gap-6 items-start">
-            <div className="border border-border bg-card divide-y divide-border" data-testid="wishes-list">
+            <div className={`border border-border bg-card divide-y divide-border ${openId ? "hidden md:block" : ""}`} data-testid="wishes-list">
               {items.map(item => (
                 <ThreadRow key={threadId(item)} item={item} active={threadId(item) === openId} onClick={() => setOpenId(threadId(item))}/>
               ))}
             </div>
-            {thread ? (
-              <Thread key={openId} thread={thread} me={user?.user_id} onChanged={() => { loadList(); setTick(value => value + 1); }}/>
-            ) : (
-              <div className="border border-border bg-card p-8 text-sm text-muted-foreground hidden md:block">{t("wish.pick")}</div>
-            )}
+            <div className={openId ? "" : "hidden md:block"}>
+              {openId && (
+                <button type="button" className="icon-btn mb-3 md:hidden" data-testid="wish-back" onClick={() => setOpenId(null)}>
+                  <CaretLeft size={16} weight="bold"/> {t("common.back")}
+                </button>
+              )}
+              {thread ? (
+                <Thread key={openId} thread={thread} me={user?.user_id} onChanged={() => { loadList(); setTick(value => value + 1); }}/>
+              ) : (
+                <div className="border border-border bg-card empty-state">{openId ? t("common.loading") : t("wish.pick")}</div>
+              )}
+            </div>
           </div>
         )}
       </main>

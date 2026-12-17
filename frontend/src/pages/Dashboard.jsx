@@ -56,9 +56,9 @@ const fmtAccuracy = (m) => {
 };
 const accClass = (m) => {
   if (m == null) return "text-muted-foreground";
-  if (m > 200) return "text-[#FF3B30]";
+  if (m > 200) return "text-danger";
   if (m > 100) return "text-yellow-600";
-  return "text-[#00E676]";
+  return "text-ok-ink";
 };
 
 export default function Dashboard() {
@@ -282,7 +282,7 @@ export default function Dashboard() {
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
               <div className="label-overline" data-testid="dashboard-overline">{t("dash.myDay")}</div>
-              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight mt-1">{new Date().toLocaleDateString(locale, { weekday:'long', day:'2-digit', month:'long' })}</h1>
+              <h1 className="page-title">{new Date().toLocaleDateString(locale, { weekday:'long', day:'2-digit', month:'long' })}</h1>
               {todayTiming ? (
                 <div className="mt-2 text-xs font-mono text-muted-foreground" data-testid="today-timing">
                   {todayTiming.off || !todayTiming.working
@@ -297,7 +297,7 @@ export default function Dashboard() {
                 </div>
               )}
             </div>
-            <button onClick={refresh} className="text-xs label-overline flex items-center gap-2 hover:text-foreground" data-testid="refresh-btn">
+            <button onClick={refresh} className="icon-btn" data-testid="refresh-btn">
               <ArrowsClockwise size={14} weight="bold"/> {t("common.refresh")}
             </button>
           </div>
@@ -310,7 +310,7 @@ export default function Dashboard() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <div className="text-sm font-medium">{notice.title}</div>
-                  {notice.unread && <span className="bg-[#FF3B30] text-white text-[9px] font-mono px-1.5 py-0.5" data-testid="dashboard-notice-unread">{t("notice.unread")}</span>}
+                  {notice.unread && <span className="bg-danger text-white text-xs font-mono px-1.5 py-0.5" data-testid="dashboard-notice-unread">{t("notice.unread")}</span>}
                 </div>
                 {notice.body && <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{notice.body}</p>}
                 <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
@@ -343,7 +343,7 @@ export default function Dashboard() {
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">
               <div className="flex items-center gap-3 flex-wrap">
-                <span className={`inline-block w-2.5 h-2.5 rounded-full ${onBreak ? "bg-yellow-400" : active ? "bg-[#00E676]" : "bg-[#52525B]"}`} data-testid="duty-indicator"/>
+                <span className={`inline-block w-2.5 h-2.5 rounded-full ${onBreak ? "bg-yellow-400" : active ? "bg-ok" : "bg-[#52525B]"}`} data-testid="duty-indicator"/>
                 <span className="label-overline" data-testid="duty-status">{onBreak ? t("dash.onBreak") : active ? t("dash.onDuty") : t("dash.offDuty")}</span>
                 {livePos && !onBreak && (
                   <span className={`text-[10px] font-mono inline-flex items-center gap-1 ${accClass(livePos.accuracy)}`} data-testid="live-accuracy">
@@ -357,7 +357,7 @@ export default function Dashboard() {
                   <span className="text-[10px] font-mono text-muted-foreground" data-testid="screen-wake">{t("dash.screenOn")}</span>
                 )}
                 {lateBy > 0 && (
-                  <span className="text-[10px] font-mono uppercase tracking-wider bg-[#FF3B30] text-white px-1.5 py-0.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider bg-danger text-white px-1.5 py-0.5">
                     {t("dash.lateBy", { mins: lateBy })}
                   </span>
                 )}
@@ -381,7 +381,7 @@ export default function Dashboard() {
                 )}
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="action-bar mt-8 flex flex-wrap items-center gap-3">
                 {!active ? (
                   <button onClick={() => startCheck("in")} disabled={busy} data-testid="check-in-btn"
                     className="bg-foreground text-background px-6 py-4 inline-flex items-center gap-3 hover:bg-primary disabled:opacity-50 transition-colors">
@@ -391,7 +391,7 @@ export default function Dashboard() {
                 ) : (
                   <>
                     <button onClick={() => startCheck("out")} disabled={busy || onBreak} data-testid="check-out-btn"
-                      className="bg-[#FF3B30] text-white px-6 py-4 inline-flex items-center gap-3 hover:bg-[#d93128] disabled:opacity-50 transition-colors">
+                      className="bg-danger text-white px-6 py-4 inline-flex items-center gap-3 hover:bg-[#d93128] disabled:opacity-50 transition-colors">
                       <Camera size={18} weight="bold"/>
                       <span className="font-medium">{t("dash.checkOut")}</span>
                     </button>
@@ -419,15 +419,15 @@ export default function Dashboard() {
               )}
               {fence && (
                 <div className="mt-4 text-xs font-mono flex items-center gap-1.5" data-testid="geofence-zone">
-                  <MapPin size={13} weight="bold" className={zone ? (zone.inside ? "text-[#00E676]" : "text-[#FF3B30]") : "text-muted-foreground"}/>
+                  <MapPin size={13} weight="bold" className={zone ? (zone.inside ? "text-ok-ink" : "text-danger") : "text-muted-foreground"}/>
                   {fence.field_staff
                     ? <span className="text-muted-foreground">{t("dash.fieldStaff")}</span>
                     : !fence.branches.length
                       ? <span className="text-muted-foreground">{t("dash.noBranch")}</span>
                       : zone
                         ? zone.inside
-                          ? <span className="text-[#00E676]">{t("dash.inside", { name: zone.name })}</span>
-                          : <span className="text-[#FF3B30]">{t("dash.outside", { gap: Math.round(zone.gap), name: zone.name })}</span>
+                          ? <span className="text-ok-ink">{t("dash.inside", { name: zone.name })}</span>
+                          : <span className="text-danger">{t("dash.outside", { gap: Math.round(zone.gap), name: zone.name })}</span>
                         : <span className="text-foreground/80" data-testid="geofence-allowed-branches">{t("dash.canCheckIn", { names: fence.branches.map(b => b.name).join(", ") })}</span>}
                 </div>
               )}
@@ -500,7 +500,7 @@ export default function Dashboard() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <div className="text-sm font-medium">{fmtDate(r.check_in, locale)}</div>
-                        {r.late_by_minutes > 0 && <span className="text-[9px] font-mono uppercase bg-[#FF3B30]/15 text-[#FF3B30] px-1">+{r.late_by_minutes}m</span>}
+                        {r.late_by_minutes > 0 && <span className="text-[9px] font-mono uppercase bg-danger/15 text-danger px-1">+{r.late_by_minutes}m</span>}
                         {r.over_break && <span className="text-[9px] font-mono uppercase bg-yellow-500/20 text-yellow-700 px-1">{t("day.overBreak")}</span>}
                         {r.offline_synced && <span className="text-[9px] font-medium bg-[#EDE9FE] text-[#5B21B6] px-1">{t("offline.badge")}</span>}
                       </div>

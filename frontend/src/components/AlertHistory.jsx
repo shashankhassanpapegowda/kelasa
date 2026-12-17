@@ -72,13 +72,13 @@ function DayBlock({ day, list, every, tz }) {
   const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: tz });
   const total = list.reduce((s, a) => s + a.minutes_outside, 0);
   return (
-    <div className="border border-border bg-card overflow-x-auto" data-testid={`alert-day-${day}`}>
+    <div className="stack-wrap border border-border bg-card overflow-x-auto" data-testid={`alert-day-${day}`}>
       <div className="p-4 border-b border-border flex items-center gap-3 flex-wrap">
-        <SignOut size={16} weight="bold" className="text-[#FF3B30]"/>
+        <SignOut size={16} weight="bold" className="text-danger"/>
         <span className="label-overline">{fmtDay(day)}</span>
         <span className="font-mono text-xs text-muted-foreground">{list.length} exits · {fmtDuration(total)} outside</span>
       </div>
-      <table className="w-full text-sm">
+      <table className="stack-table w-full text-sm">
         <thead className="text-[10px] label-overline border-b border-border">
           <tr>
             <th className="text-left p-3">Employee</th>
@@ -93,17 +93,17 @@ function DayBlock({ day, list, every, tz }) {
         <tbody>
           {list.map(a => (
             <tr key={a.alert_id} className="border-b border-border last:border-b-0" data-testid={`alert-row-${a.alert_id}`}>
-              <td className="p-3 font-medium">{a.name}</td>
-              <td className="p-3 font-mono text-xs">{fmtTime(a.created_at)}</td>
-              <td className="p-3 font-mono text-xs">
+              <td className="p-3 font-medium" data-label="Employee">{a.name}</td>
+              <td className="p-3 font-mono text-xs" data-label="Left">{fmtTime(a.created_at)}</td>
+              <td className="p-3 font-mono text-xs" data-label="Returned">
                 {a.resolved_at
                   ? <>{fmtTime(a.resolved_at)} <span className="text-muted-foreground">· {a.resolved_reason === "checked out" ? "checked out" : "came back"}</span></>
-                  : <span className="text-[#FF3B30]">still outside</span>}
+                  : <span className="text-danger">still outside</span>}
               </td>
-              <td className={`p-3 font-mono text-right ${a.minutes_outside >= every ? "text-[#FF3B30] font-semibold" : ""}`}>{fmtDuration(a.minutes_outside)}</td>
-              <td className="p-3 text-xs">{a.nearest_branch} <span className="text-muted-foreground font-mono">({a.distance_m} m)</span></td>
-              <td className="p-3 font-mono text-right">{a.escalation_level || "—"}</td>
-              <td className="p-3 text-xs">{a.acknowledged_by || <span className="text-muted-foreground">—</span>}</td>
+              <td className={`p-3 font-mono text-right ${a.minutes_outside >= every ? "text-danger font-semibold" : ""}`} data-label="Away">{fmtDuration(a.minutes_outside)}</td>
+              <td className="p-3 text-xs" data-label="Near">{a.nearest_branch} <span className="text-muted-foreground font-mono">({a.distance_m} m)</span></td>
+              <td className="p-3 font-mono text-right" data-label="Repeats">{a.escalation_level || "—"}</td>
+              <td className="p-3 text-xs" data-label="Acknowledged">{a.acknowledged_by || <span className="text-muted-foreground">—</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -113,9 +113,9 @@ function DayBlock({ day, list, every, tz }) {
 }
 
 const Stat = ({ label, value, sub, accent, testid }) => (
-  <div className={`p-5 border-b md:border-b-0 md:border-r border-border last:border-r-0 ${accent ? "bg-[#FF3B30]/5" : ""}`}>
+  <div className={`p-5 border-b md:border-b-0 md:border-r border-border last:border-r-0 ${accent ? "bg-danger/5" : ""}`}>
     <div className="label-overline mb-1.5">{label}</div>
-    <div className={`font-mono text-2xl font-semibold ${accent ? "text-[#FF3B30]" : ""}`} data-testid={testid}>{value}</div>
+    <div className={`font-mono text-2xl font-semibold ${accent ? "text-danger" : ""}`} data-testid={testid}>{value}</div>
     {sub && <div className="text-[10px] text-muted-foreground mt-0.5 truncate">{sub}</div>}
   </div>
 );

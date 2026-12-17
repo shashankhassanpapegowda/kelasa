@@ -98,7 +98,7 @@ export default function DocumentsTab({ isAdmin }) {
                   </div>
                 </div>
                 <button type="button" onClick={() => remove(item)} data-testid={`requirement-delete-${item.key}`}
-                  className="p-2 text-muted-foreground hover:text-[#FF3B30]" title="Remove from the list">
+                  className="p-2 text-muted-foreground hover:text-danger" title="Remove from the list">
                   <Trash size={16} weight="bold"/>
                 </button>
               </div>
@@ -170,7 +170,7 @@ export default function DocumentsTab({ isAdmin }) {
                   <div className="text-[10px] font-mono text-muted-foreground">{emp.site}{emp.employee_code ? ` · ${emp.employee_code}` : ""}</div>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {(emp.missing || []).map(key => (
-                      <span key={key} className="text-[10px] uppercase bg-[#FF3B30]/10 text-[#FF3B30] px-1.5 py-0.5" data-testid={`missing-${emp.user_id}-${key}`}>
+                      <span key={key} className="text-[10px] uppercase bg-danger/10 text-danger px-1.5 py-0.5" data-testid={`missing-${emp.user_id}-${key}`}>
                         {labelFor(key)}
                       </span>
                     ))}
@@ -192,7 +192,7 @@ export default function DocumentsTab({ isAdmin }) {
           {data && rows.length === 0 && (
             <div className="p-8 text-sm text-muted-foreground text-center">Everyone in this view has the documents listed for them.</div>
           )}
-          {!data && <div className="p-8 text-sm text-muted-foreground text-center">Loading…</div>}
+          {!data && <div className="p-4"><div className="skeleton h-4 w-2/3 mb-2"/><div className="skeleton h-4 w-1/2"/><span className="sr-only">Loading</span></div>}
         </div>
       </div>
     </div>
