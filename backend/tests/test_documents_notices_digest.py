@@ -135,39 +135,50 @@ def api():
     server.push_to_subscriptions = original_push
 
 
-def _upload(api, token, doc_type, file_b64, filename, label=None, note=None, user_id=None):
-    body = {"doc_type": doc_type, "file_b64": file_b64, "filename": filename, "label": label, "note": note}
+def _pdf_data(raw=TINY_PDF):
+    return "data:application/pdf;base64," + base64.b64encode(raw).decode()
+
+
+def _upload(api, token, doc_type, file_b64, filename, content_type=None, user_id=None):
+    body = {"doc_type": doc_type, "file_b64": file_b64, "filename": filename, "content_type": content_type}
     path = f"/api/admin/employees/{user_id}/documents" if user_id else "/api/profile/me/documents"
     return api.post(path, headers=_headers(token), json=body)
 
 
-def test_sniff_rejects_oversize_and_unknown_types():
+def test_sniff_rejects_oversize_wrong_mime_and_non_pdf_bytes():
     import server
     with pytest.raises(HTTPException) as big:
-        server.sniff_document(b"%PDF" + b"0" * (server.MAX_DOCUMENT_BYTES))
+        server.sniff_document(b"%PDF" + b"0" * (server.MAX_DOCUMENT_BYTES), "application/pdf")
     assert big.value.status_code == 400
     assert "10 MB" in big.value.detail
     with pytest.raises(HTTPException) as gif:
-        server.sniff_document(b"GIF89a" + b"not-an-image")
+        server.sniff_document(b"GIF89a" + b"not-an-image", "image/gif")
     assert gif.value.status_code == 400
+    with pytest.raises(HTTPException) as declared:
+        server.sniff_document(TINY_PDF, "image/jpeg")
+    assert declared.value.status_code == 400
+    with pytest.raises(HTTPException) as magic:
+        server.sniff_document(b"\xff\xd8\xff" + b"not-a-pdf", "application/pdf")
+    assert magic.value.status_code == 400
+    assert server.sniff_document(TINY_PDF, "application/pdf") == ("pdf", "application/pdf")
 
 
 def test_document_upload_download_scope_and_missing(api):
-    own = _upload(api, "tok_ada", "aadhaar", PDF_B64, "aadhaar.pdf", note="front")
+    own = _upload(api, "tok_ada", "aadhaar", _pdf_data(), "aadhaar.pdf")
     assert own.status_code == 200, own.text
     doc = own.json()["document"]
     assert doc["doc_type"] == "aadhaar"
     assert doc["path"].startswith("gtg-attendance/documents/ada/")
     assert doc["path"].endswith(".pdf")
-    assert doc["note"] == "front"
+    assert doc["note"] is None and doc["label"] is None
 
-    other = _upload(api, "tok_ada", "other", WEBP_B64, "note.webp", label="Training certificate")
-    assert other.status_code == 200, other.text
-    assert other.json()["document"]["label"] == "Training certificate"
-    assert other.json()["document"]["content_type"] == "image/webp"
+    other = _upload(api, "tok_ada", "other", "data:image/webp;base64," + WEBP_B64, "note.webp")
+    assert other.status_code == 400, other.text
 
-    jpeg = _upload(api, "tok_sam", "pan", TINY_JPEG_B64, "pan.jpg", user_id="ada")
+    jpeg = _upload(api, "tok_sam", "pan", _pdf_data(), "pan.pdf", user_id="ada")
     assert jpeg.status_code == 200, jpeg.text
+    image = _upload(api, "tok_sam", "pan", "data:image/jpeg;base64," + TINY_JPEG_B64, "pan.jpg", user_id="ada")
+    assert image.status_code == 400, image.text
     assert _upload(api, "tok_sid", "pan", TINY_JPEG_B64, "pan.jpg", user_id="ada").status_code == 403
     assert _upload(api, "tok_ada", "offer_letter", PDF_B64, "offer.pdf", user_id="ben").status_code == 403
     assert api.get("/api/admin/employees/ben/documents", headers=_headers("tok_ada")).status_code == 403
@@ -187,10 +198,13 @@ def test_document_upload_download_scope_and_missing(api):
     listed = api.get("/api/profile/me/documents", headers=_headers("tok_ada"))
     assert listed.status_code == 200
     kinds = {row["doc_type"] for row in listed.json()["documents"]}
-    assert {"aadhaar", "pan", "other"} <= kinds
+    assert {"aadhaar", "pan"} <= kinds
+    assert "other" not in kinds
+    assert any(item["key"] == "aadhaar" for item in listed.json()["requirements"])
 
     assert api.post("/api/profile/me/documents", headers=_headers("tok_ada"), json={
-        "doc_type": "certificate", "file_b64": base64.b64encode(b"hello").decode(), "filename": "x.txt",
+        "doc_type": "certificate", "file_b64": "data:application/pdf;base64," + base64.b64encode(b"hello").decode(),
+        "filename": "x.pdf", "content_type": "application/pdf",
     }).status_code == 400
 
     missing = api.get("/api/admin/documents/missing", headers=_headers("tok_amy"))
@@ -210,7 +224,7 @@ def test_document_upload_download_scope_and_missing(api):
     beta_ids = {row["user_id"] for row in beta.json()["employees"]}
     assert "ben" in beta_ids and "ada" not in beta_ids
 
-    offer = _upload(api, "tok_amy", "offer_letter", PDF_B64, "offer.pdf", user_id="ada")
+    offer = _upload(api, "tok_amy", "offer_letter", _pdf_data(), "offer.pdf", user_id="ada")
     assert offer.status_code == 200, offer.text
     after = api.get("/api/admin/documents/missing", params={"branch": "DocAlpha"}, headers=_headers("tok_amy"))
     assert "ada" not in {row["user_id"] for row in after.json()["employees"]}
@@ -221,6 +235,66 @@ def test_document_upload_download_scope_and_missing(api):
     assert removed.status_code == 200, removed.text
     assert api.get(f"/api/files/{path}", headers=_headers("tok_ada")).status_code == 404
     assert api.delete(f"/api/admin/employees/ada/documents/{doc['document_id']}", headers=_headers("tok_ben")).status_code == 403
+
+
+def test_admin_defines_required_documents_and_missing_view_uses_them(api):
+    assert api.post("/api/admin/document-requirements", headers=_headers("tok_ada"), json={"name": "Degree certificate"}).status_code == 403
+    created = api.post("/api/admin/document-requirements", headers=_headers("tok_amy"), json={
+        "name": "Degree certificate", "roles": ["employee"], "branches": ["DocBeta"],
+    })
+    assert created.status_code == 200, created.text
+    requirement = created.json()["requirement"]
+    assert requirement["key"] == "degree_certificate"
+    assert requirement["roles"] == ["employee"] and requirement["branches"] == ["DocBeta"]
+
+    renamed = api.patch(f"/api/admin/document-requirements/{requirement['requirement_id']}", headers=_headers("tok_amy"), json={"name": "Degree"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["requirement"]["name"] == "Degree"
+    assert renamed.json()["requirement"]["key"] == "degree_certificate"
+
+    missing = api.get("/api/admin/documents/missing", headers=_headers("tok_amy")).json()
+    ben = next(row for row in missing["employees"] if row["user_id"] == "ben")
+    ada_rows = [row for row in missing["employees"] if row["user_id"] == "ada"]
+    assert "degree_certificate" in ben["missing"]
+    assert all("degree_certificate" not in row["missing"] for row in ada_rows)
+    assert any(item["name"] == "Degree" for item in missing["requirements"])
+
+    denied = _upload(api, "tok_ada", "degree_certificate", _pdf_data(), "degree.pdf")
+    assert denied.status_code == 400
+    uploaded = _upload(api, "tok_ben", "degree_certificate", _pdf_data(), "degree.pdf")
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["document"]["label"] is None
+
+    removed = api.delete(f"/api/admin/document-requirements/{requirement['requirement_id']}", headers=_headers("tok_amy"))
+    assert removed.status_code == 200, removed.text
+    again = api.get("/api/admin/document-requirements", headers=_headers("tok_amy")).json()["requirements"]
+    assert all(item["key"] != "degree_certificate" for item in again)
+    keys = {item["key"] for item in again}
+    assert {"aadhaar", "pan", "offer_letter"} <= keys
+
+
+def test_admin_insights_split_today_by_branch(api):
+    admin = api.get("/api/admin/insights", headers=_headers("tok_amy"))
+    assert admin.status_code == 200, admin.text
+    body = admin.json()
+    by_branch = {row["branch"]: row for row in body["branches"]}
+    assert by_branch["DocAlpha"]["late"] == 2
+    assert by_branch["DocAlpha"]["present"] == 0
+    assert by_branch["DocAlpha"]["absent"] == 1
+    assert by_branch["DocBeta"]["on_leave"] == 1
+    assert by_branch["DocBeta"]["absent"] == 0
+    assert body["pending"]["leave"] == 1
+    assert body["pending"]["regularisations"] == 1
+    assert body["pending"]["face_checks"] == 0
+    assert body["visits"]["total"] == 0
+    assert {row["user_id"] for row in body["top_late"]} == {"ada", "noa"}
+    assert body["documents"]["staff"] >= 4
+    assert api.get("/api/admin/insights", headers=_headers("tok_ada")).status_code == 403
+
+    sam = api.get("/api/admin/insights", headers=_headers("tok_sam")).json()
+    assert [row["branch"] for row in sam["branches"]] == ["DocAlpha"]
+    assert sam["pending"]["regularisations"] == 0
+    assert sam["pending"]["leave"] == 1
 
 
 def test_notice_read_receipts_and_unread_counts(api):

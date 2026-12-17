@@ -8,7 +8,7 @@ It is an installable PWA (React) on a FastAPI + MongoDB backend, self-hosted at 
 - Check-in / check-out and breaks, each with a selfie and GPS; live map and route trails for managers.
 - Roles: `admin` (all branches), `sub_admin` (their own branch/team), `employee`.
 - Leave: one paid leave day per employee per month, no carry-forward, anything beyond it is loss of pay (LOP). Optional per-branch Saturday/Monday/holiday "sandwich" LOP rule.
-- Attendance corrections (admin only), holidays, announcements (company-wide or by branch), "Absent today" list on the dashboard.
+- Attendance corrections (an employee or sub-admin requests a missed or wrong punch; a sub-admin or admin approves), holidays, announcements (company-wide or by branch), "Absent today" list on the dashboard.
 - Payroll and payslips (admin and the employee's own payslip only), monthly summary aligned with payroll NDP.
 - Push notifications (VAPID web push) and email (SMTP).
 

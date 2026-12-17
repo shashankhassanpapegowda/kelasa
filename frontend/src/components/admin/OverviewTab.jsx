@@ -6,36 +6,30 @@ import { faceProof } from "@/lib/punchPhoto.mjs";
 import PhotoModal from "@/components/admin/PhotoModal";
 import CelebrationsCard from "@/components/CelebrationsCard";
 import CelebrationBanner from "@/components/CelebrationBanner";
-import { fmtTime, fmtDuration, fmtAcc, accClass, fmtDay, today } from "@/lib/format";
+import { fmtTime, fmtDuration, fmtAcc, accClass, today } from "@/lib/format";
 import AbsentToday from "@/components/AbsentToday";
 import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import MorningDigest from "@/components/admin/MorningDigest";
-import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass } from "@phosphor-icons/react";
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
-
-const RANGES = [7, 14, 30];
+import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass, MapPin } from "@phosphor-icons/react";
 
 export default function OverviewTab() {
   const [stats, setStats] = useState(null);
-  const [analytics, setAnalytics] = useState(null);
-  const [range, setRange] = useState(14);
+  const [insights, setInsights] = useState(null);
   const [date, setDate] = useState(today());
   const [attendance, setAttendance] = useState([]);
   const [photoModal, setPhotoModal] = useState(null);
 
   useEffect(() => {
     api.get("/admin/stats").then(r => setStats(r.data)).catch(() => toast.error("Failed to load stats"));
+    api.get("/admin/insights").then(r => setInsights(r.data)).catch(() => toast.error("Failed to load the branch summary"));
   }, []);
-
-  useEffect(() => {
-    api.get(`/admin/analytics?days=${range}`).then(r => setAnalytics(r.data)).catch(() => {});
-  }, [range]);
 
   useEffect(() => {
     api.get(`/admin/attendance?date=${date}`).then(r => setAttendance(r.data.records || [])).catch(() => {});
   }, [date]);
 
-  const daily = (analytics?.daily || []).map(d => ({ ...d, label: fmtDay(d.date) }));
+  const branches = insights?.branches || [];
+  const maxBar = Math.max(1, ...branches.map(row => row.present + row.late + row.absent));
 
   return (
     <div data-testid="overview-tab">
@@ -53,70 +47,98 @@ export default function OverviewTab() {
 
       <div className="mt-6"><AbsentToday heading="Absent today"/></div>
 
-      <div className="mt-6 border border-border bg-card" data-testid="attendance-trend">
-        <div className="p-4 border-b border-border flex items-center justify-between flex-wrap gap-2">
-          <span className="label-overline">Attendance Trend</span>
-          <div className="flex items-center gap-1">
-            {RANGES.map(r => (
-              <button key={r} onClick={() => setRange(r)} data-testid={`range-${r}`}
-                className={`text-[10px] label-overline border px-2 py-1 ${range === r ? "bg-foreground text-background border-foreground" : "border-border hover:border-foreground"}`}>
-                {r}D
-              </button>
-            ))}
+      <div className="mt-6 border border-border bg-card" data-testid="branch-today">
+        <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
+          <span className="label-overline">Today by branch</span>
+          <div className="flex flex-wrap gap-3 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-[#00E676]"/>On time</span>
+            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-[#FF3B30]"/>Late</span>
+            <span className="inline-flex items-center gap-1"><i className="inline-block w-2 h-2 bg-foreground/20"/>Absent</span>
           </div>
         </div>
-        <div className="h-[260px] p-4">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={daily} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
-              <defs>
-                <linearGradient id="gPresent" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#00E676" stopOpacity={0.55}/>
-                  <stop offset="100%" stopColor="#00E676" stopOpacity={0.02}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke="currentColor" strokeOpacity={0.08} vertical={false}/>
-              <XAxis dataKey="label" tick={{ fontSize: 10, fontFamily: "monospace" }} tickLine={false} axisLine={false} interval="preserveStartEnd"/>
-              <YAxis tick={{ fontSize: 11, fontFamily: "monospace" }} tickLine={false} axisLine={false} allowDecimals={false} domain={[0, (max) => Math.max(max, 4)]}/>
-              <Legend verticalAlign="top" height={28} iconType="plainline" wrapperStyle={{ fontSize: 12 }}/>
-              <Tooltip contentStyle={{ fontSize: 12, border: "1px solid var(--border)", borderRadius: 0, background: "var(--card)" }}/>
-              <Area type="linear" dataKey="present" stroke="#00E676" strokeWidth={2} fill="url(#gPresent)" name="Present"/>
-              <Area type="linear" dataKey="late" stroke="#FF3B30" strokeWidth={1.5} fillOpacity={0} name="Late"/>
-              <Area type="linear" dataKey="on_leave" stroke="#0047FF" strokeWidth={1.5} fillOpacity={0} name="On leave"/>
-            </AreaChart>
-          </ResponsiveContainer>
+        <div className="divide-y divide-border">
+          {branches.map(row => {
+            const width = (count) => `${(count / maxBar) * 100}%`;
+            return (
+              <div key={row.branch} className="p-4" data-testid={`branch-row-${row.branch}`}>
+                <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                  <span className="text-sm font-medium">{row.branch}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {row.present} on time · {row.late} late · {row.absent} absent
+                    {row.on_leave ? ` · ${row.on_leave} leave` : ""}
+                  </span>
+                </div>
+                <div className="mt-2 h-3 w-full bg-secondary flex overflow-hidden" aria-hidden="true">
+                  <div className="h-full bg-[#00E676]" style={{ width: width(row.present) }}/>
+                  <div className="h-full bg-[#FF3B30]" style={{ width: width(row.late) }}/>
+                  <div className="h-full bg-foreground/15" style={{ width: width(row.absent) }}/>
+                </div>
+              </div>
+            );
+          })}
+          {insights && branches.length === 0 && <div className="p-6 text-sm text-muted-foreground">No staff in this view yet.</div>}
+          {!insights && <div className="p-6 text-sm text-muted-foreground">Loading…</div>}
         </div>
       </div>
 
-      <div className="mt-6 grid lg:grid-cols-2 gap-0 border border-border bg-card">
-        <div className="lg:border-r border-border border-b lg:border-b-0">
-          <div className="p-4 border-b border-border"><span className="label-overline">Leave Days by Type · {range}D</span></div>
-          <div className="h-[220px] p-4" data-testid="leave-by-type-chart">
-            {(analytics?.leave_by_type || []).length === 0 ? (
-              <div className="h-full grid place-items-center text-sm text-muted-foreground">No approved leave in this window.</div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.leave_by_type} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
-                  <CartesianGrid stroke="currentColor" strokeOpacity={0.08} vertical={false}/>
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} tickLine={false} axisLine={false}/>
-                  <YAxis tick={{ fontSize: 10, fontFamily: "monospace" }} tickLine={false} axisLine={false}/>
-                  <Tooltip cursor={{ fillOpacity: 0.06 }} contentStyle={{ fontSize: 12, borderRadius: 0 }}/>
-                  <Bar dataKey="days" fill="#0047FF" name="Days"/>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
+      <div className="mt-6 grid sm:grid-cols-2 xl:grid-cols-4 border border-border bg-card">
+        <div className="p-4 border-b sm:border-r xl:border-b-0 border-border" data-testid="insight-pending">
+          <div className="label-overline mb-3">Pending approvals</div>
+          <a href="#leave" className="flex items-center justify-between py-1.5 text-sm hover:text-primary" data-testid="insight-pending-leave">
+            <span>Leave</span><span className="font-mono">{insights?.pending?.leave ?? "—"}</span>
+          </a>
+          <a href="#corrections" className="flex items-center justify-between py-1.5 text-sm hover:text-primary" data-testid="insight-pending-regularisation">
+            <span>Regularisation</span><span className="font-mono">{insights?.pending?.regularisations ?? "—"}</span>
+          </a>
+          <a href="#selfies" className="flex items-center justify-between py-1.5 text-sm hover:text-primary" data-testid="insight-pending-faces">
+            <span>Face checks</span><span className="font-mono">{insights?.pending?.face_checks ?? "—"}</span>
+          </a>
         </div>
-        <div>
-          <div className="p-4 border-b border-border"><span className="label-overline">Headcount by Department</span></div>
-          <div className="divide-y divide-border max-h-[220px] overflow-y-auto" data-testid="dept-breakdown">
-            {(analytics?.departments || []).map(d => (
-              <div key={d.name} className="p-3 flex items-center justify-between">
-                <span className="text-sm">{d.name}</span>
-                <span className="font-mono text-sm">{d.count}</span>
+        <div className="p-4 border-b xl:border-b-0 xl:border-r border-border" data-testid="insight-late">
+          <div className="label-overline mb-3">Late today</div>
+          <div className="space-y-2">
+            {(insights?.top_late || []).map(row => (
+              <div key={row.user_id} className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="truncate">{row.name}<span className="block text-[10px] text-muted-foreground">{row.site}</span></span>
+                <span className="font-mono text-xs text-[#FF3B30] shrink-0">+{row.late_by_minutes}m</span>
               </div>
             ))}
-            {(analytics?.departments || []).length === 0 && <div className="p-6 text-sm text-muted-foreground">No employees yet.</div>}
+            {insights && (insights.top_late || []).length === 0 && <div className="text-sm text-muted-foreground">No late arrivals.</div>}
           </div>
+        </div>
+        <div className="p-4 border-b sm:border-b-0 sm:border-r border-border" data-testid="insight-visits">
+          <div className="label-overline mb-3 inline-flex items-center gap-1"><MapPin size={12} weight="bold"/> Field visits</div>
+          <div className="stat-value" data-testid="insight-visits-total">{insights?.visits?.total ?? "—"}</div>
+          <div className="mt-2 space-y-1">
+            {(insights?.visits?.by_branch || []).slice(0, 4).map(row => (
+              <div key={row.branch} className="flex justify-between text-xs text-muted-foreground">
+                <span className="truncate">{row.branch}</span><span className="font-mono">{row.count}</span>
+              </div>
+            ))}
+            {insights && !insights.visits?.total && <div className="text-sm text-muted-foreground">No visits logged today.</div>}
+          </div>
+        </div>
+        <div className="p-4" data-testid="insight-documents">
+          <div className="label-overline mb-3">Document vault</div>
+          <div className="stat-value" data-testid="insight-documents-missing">{insights?.documents?.missing ?? "—"}</div>
+          <div className="text-xs text-muted-foreground mt-1">
+            missing paperwork
+            {insights?.documents ? ` · ${insights.documents.complete}/${insights.documents.staff} complete` : ""}
+          </div>
+          <a href="#documents" className="inline-block mt-3 text-xs uppercase tracking-[0.14em] text-primary">Open documents</a>
+        </div>
+      </div>
+
+      <div className="mt-6 border border-border bg-card">
+        <div className="p-4 border-b border-border"><span className="label-overline">Headcount by Department</span></div>
+        <div className="divide-y divide-border max-h-[220px] overflow-y-auto" data-testid="dept-breakdown">
+          {(insights?.departments || []).map(d => (
+            <div key={d.name} className="p-3 flex items-center justify-between">
+              <span className="text-sm">{d.name}</span>
+              <span className="font-mono text-sm">{d.count}</span>
+            </div>
+          ))}
+          {(insights?.departments || []).length === 0 && <div className="p-6 text-sm text-muted-foreground">No employees yet.</div>}
         </div>
       </div>
 

@@ -10,7 +10,7 @@ const STATUS_CLS = {
 
 const fmtDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString([], { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
 
-export default function CorrectionsTab({ onChange }) {
+export default function CorrectionsTab({ currentUserId, onChange }) {
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
   const [notes, setNotes] = useState({});
@@ -58,7 +58,9 @@ export default function CorrectionsTab({ onChange }) {
               <span className={`text-[11px] px-2 py-0.5 uppercase tracking-wide ${STATUS_CLS[r.status]}`}>{r.status}</span>
             </div>
             <p className="text-sm bg-secondary/60 px-3 py-2">“{r.reason}”</p>
-            {r.status === "pending" ? (
+            {r.status === "pending" && r.user_id === currentUserId ? (
+              <p className="text-xs text-muted-foreground">Someone else has to decide your own request.</p>
+            ) : r.status === "pending" ? (
               <div className="flex gap-2 flex-wrap">
                 <input value={notes[r.request_id] || ""} onChange={e => setNotes({ ...notes, [r.request_id]: e.target.value })}
                   placeholder="Note for the employee (required to reject)" data-testid={`correction-note-${r.request_id}`}
@@ -70,7 +72,7 @@ export default function CorrectionsTab({ onChange }) {
               </div>
             ) : (
               (r.manager_note || r.decided_by_name) && (
-                <div className="text-xs text-muted-foreground">{r.decided_by_name && `by ${r.decided_by_name}`}{r.manager_note && ` — “${r.manager_note}”`}</div>
+                <div className="text-xs text-muted-foreground">{r.decided_by_name && `by ${r.decided_by_name}`}{r.decided_at && ` · ${new Date(r.decided_at).toLocaleString()}`}{r.manager_note && ` — “${r.manager_note}”`}</div>
               )
             )}
           </div>

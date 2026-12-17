@@ -402,11 +402,20 @@ class AnnouncementIn(BaseModel):
     branches: List[str] = []
 
 class DocumentIn(BaseModel):
-    doc_type: Literal["aadhaar", "pan", "offer_letter", "certificate", "other"]
+    doc_type: str = Field(min_length=1, max_length=48)
     file_b64: str
     filename: Optional[str] = None
-    label: Optional[str] = None
-    note: Optional[str] = None
+    content_type: Optional[str] = None
+
+class DocumentRequirementIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    roles: List[str] = []
+    branches: List[str] = []
+
+class DocumentRequirementPatch(BaseModel):
+    name: Optional[str] = None
+    roles: Optional[List[str]] = None
+    branches: Optional[List[str]] = None
 
 class DirectoryOptIn(BaseModel):
     directory_show_phone: Optional[bool] = None
@@ -685,15 +694,24 @@ async def push_leave_filed(employee: dict, req: dict):
 
 
 async def push_correction_filed(employee: dict, reg: dict):
-    """Attendance corrections are decided by admins only, so only they are notified."""
-    subs = await db.push_subscriptions.find({"leave_updates": {"$ne": False}}, {"_id": 0}).to_list(2000)
+    """Notify admins and the sub-admins who cover this employee. The requester is skipped."""
+    subs = await db.push_subscriptions.find({"attendance_corrections": {"$ne": False}}, {"_id": 0}).to_list(2000)
     if not subs:
         return
-    admins = await db.users.find(
-        {"user_id": {"$in": list({x["user_id"] for x in subs})}, "role": "admin"},
-        {"_id": 0, "user_id": 1},
-    ).to_list(200)
-    allowed = {a["user_id"] for a in admins if a["user_id"] != employee["user_id"]}
+    managers = await db.users.find(
+        {"user_id": {"$in": list({x["user_id"] for x in subs})}, "role": {"$in": ["admin", "sub_admin"]}},
+        {"_id": 0},
+    ).to_list(500)
+    allowed = set()
+    for manager in managers:
+        if manager["user_id"] == employee["user_id"]:
+            continue
+        if manager.get("role") == "admin":
+            allowed.add(manager["user_id"])
+            continue
+        ids = await scoped_user_ids(manager)
+        if employee["user_id"] in (ids or set()):
+            allowed.add(manager["user_id"])
     nice = ddate.fromisoformat(reg["date"]).strftime("%d %b")
     await push_to_subscriptions([x for x in subs if x["user_id"] in allowed], {
         "title": "Attendance correction",
@@ -1165,6 +1183,8 @@ async def ensure_indexes():
     await db.attendance.create_index("check_out_client_punch_id", unique=True, sparse=True)
     await db.employee_documents.create_index("document_id", unique=True)
     await db.employee_documents.create_index([("user_id", 1), ("created_at", -1)])
+    await db.document_requirements.create_index("requirement_id", unique=True)
+    await db.document_requirements.create_index("key", unique=True)
     await db.announcement_reads.create_index([("announcement_id", 1), ("user_id", 1)], unique=True)
     await db.announcement_reads.create_index("user_id")
 
@@ -4523,12 +4543,21 @@ async def admin_decide_bank(request_id: str, payload: BankDecision, user: dict =
 # Files live at gtg-attendance/documents/{user_id}/… so /api/files/… already
 # requires a session and, for anyone who is not the owner, an admin or an
 # in-scope sub-admin. Avatars stay world-readable to signed-in staff.
-KEY_DOCUMENT_TYPES = ("aadhaar", "pan", "offer_letter")
+# Required paperwork is an admin-defined list. The first time that list is
+# empty, the three documents staff already upload are inserted and left alone
+# after that — existing files are never rewritten or deleted by this migration.
+DEFAULT_DOCUMENT_REQUIREMENTS = (
+    {"key": "aadhaar", "name": "Aadhaar"},
+    {"key": "pan", "name": "PAN"},
+    {"key": "offer_letter", "name": "Offer letter"},
+)
+DOCUMENT_ROLES = ("employee", "sub_admin", "admin")
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 _DOCUMENT_FIELDS = (
     "document_id", "user_id", "doc_type", "label", "note", "filename",
     "content_type", "size_bytes", "path", "uploaded_by", "uploaded_by_name", "created_at",
 )
+_REQUIREMENT_FIELDS = ("requirement_id", "key", "name", "roles", "branches", "sort")
 
 def decode_document_b64(file_b64: str) -> bytes:
     raw = (file_b64 or "").strip()
@@ -4545,29 +4574,26 @@ def decode_document_b64(file_b64: str) -> bytes:
         raise HTTPException(status_code=400, detail="File is too large (max 10 MB)")
     return data
 
-def sniff_document(data: bytes):
-    """(extension, content type). PDF, JPG, PNG or WebP, at most 10 MB."""
+def document_mime(file_b64: str, content_type: Optional[str]) -> str:
+    """MIME declared by a data URL, or by the content_type field when there is no header."""
+    raw = (file_b64 or "").strip()
+    if raw.lower().startswith("data:"):
+        header = raw[5:].split(",", 1)[0]
+        mime = header.split(";")[0].strip().lower()
+        if mime:
+            return mime
+    return (content_type or "").split(";")[0].strip().lower()
+
+def sniff_document(data: bytes, mime: Optional[str] = None):
+    """PDF only. The declared MIME and the %PDF magic bytes both have to match."""
     if not data:
         raise HTTPException(status_code=400, detail="Choose a file")
     if len(data) > MAX_DOCUMENT_BYTES:
         raise HTTPException(status_code=400, detail="File is too large (max 10 MB)")
-    if data.startswith(b"%PDF"):
-        return "pdf", "application/pdf"
-    if data[:3] == b"\xff\xd8\xff":
-        return "jpg", "image/jpeg"
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "png", "image/png"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp", "image/webp"
-    raise HTTPException(status_code=400, detail="Use a PDF, JPG, PNG or WebP file")
-
-def clean_doc_text(value: Optional[str], limit: int, field: str) -> Optional[str]:
-    text = (value or "").strip()
-    if not text:
-        return None
-    if len(text) > limit:
-        raise HTTPException(status_code=400, detail=f"{field} is too long")
-    return text
+    declared = (mime or "").split(";")[0].strip().lower()
+    if declared != "application/pdf" or not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Upload a PDF file")
+    return "pdf", "application/pdf"
 
 def clean_filename(name: Optional[str], ext: str) -> str:
     base = (name or "").replace("\\", "/").split("/")[-1].strip()
@@ -4579,23 +4605,108 @@ def clean_filename(name: Optional[str], ext: str) -> str:
 def public_document(doc: dict) -> dict:
     return {key: doc.get(key) for key in _DOCUMENT_FIELDS}
 
+def public_requirement(doc: dict) -> dict:
+    return {key: doc.get(key) if key not in ("roles", "branches") else list(doc.get(key) or []) for key in _REQUIREMENT_FIELDS}
+
+def requirement_applies(req: dict, person: dict) -> bool:
+    """Empty roles or branches means everyone. A set list limits who must upload it."""
+    roles = [role for role in (req.get("roles") or []) if role]
+    branches = [name for name in (req.get("branches") or []) if name]
+    if roles and person.get("role") not in roles:
+        return False
+    if branches and (person.get("site") or "") not in branches:
+        return False
+    return True
+
+def _clean_requirement_scope(roles: Optional[List[str]], branches: Optional[List[str]]) -> tuple:
+    chosen_roles, seen_roles = [], set()
+    for role in roles or []:
+        role = (role or "").strip()
+        if not role:
+            continue
+        if role not in DOCUMENT_ROLES:
+            raise HTTPException(status_code=400, detail="Role must be employee, sub_admin or admin")
+        if role not in seen_roles:
+            seen_roles.add(role)
+            chosen_roles.append(role)
+    chosen_branches, seen_branches = [], set()
+    for name in branches or []:
+        name = (name or "").strip()
+        if not name or name in seen_branches:
+            continue
+        if len(name) > 80:
+            raise HTTPException(status_code=400, detail="Branch name is too long")
+        seen_branches.add(name)
+        chosen_branches.append(name)
+    return chosen_roles, chosen_branches
+
+def _requirement_key(name: str, taken: set) -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", (name or "").lower()).strip("_")[:32] or "document"
+    key, n = base, 2
+    while key in taken:
+        suffix = f"_{n}"
+        key = f"{base[:32 - len(suffix)]}{suffix}"
+        n += 1
+    return key
+
+async def ensure_document_requirements():
+    """Seed Aadhaar, PAN and offer letter once. A later delete stays deleted."""
+    if await db.migrations.find_one({"key": "document_requirements_v1"}):
+        return
+    now = now_utc().isoformat()
+    if await db.document_requirements.count_documents({}) == 0:
+        try:
+            await db.document_requirements.insert_many([
+                {
+                    "requirement_id": f"req_{item['key']}",
+                    "key": item["key"],
+                    "name": item["name"],
+                    "roles": [],
+                    "branches": [],
+                    "sort": index,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                for index, item in enumerate(DEFAULT_DOCUMENT_REQUIREMENTS)
+            ])
+        except DuplicateKeyError:
+            pass
+    await db.migrations.update_one(
+        {"key": "document_requirements_v1"},
+        {"$set": {"key": "document_requirements_v1", "at": now}},
+        upsert=True,
+    )
+
+async def load_document_requirements() -> List[dict]:
+    await ensure_document_requirements()
+    rows = await db.document_requirements.find({}, {"_id": 0}).sort("sort", 1).to_list(200)
+    return rows
+
+async def requirements_for(person: dict) -> List[dict]:
+    return [public_requirement(row) for row in await load_document_requirements() if requirement_applies(row, person)]
+
 async def store_employee_document(actor: dict, owner_id: str, payload: DocumentIn) -> dict:
-    owner = await db.users.find_one({"user_id": owner_id}, {"_id": 0, "user_id": 1, "name": 1})
+    owner = await db.users.find_one(
+        {"user_id": owner_id}, {"_id": 0, "user_id": 1, "name": 1, "role": 1, "site": 1},
+    )
     if not owner:
         raise HTTPException(status_code=404, detail="Employee not found")
+    key = (payload.doc_type or "").strip()
+    match = next((row for row in await load_document_requirements() if row.get("key") == key), None)
+    if not match or not requirement_applies(match, owner):
+        raise HTTPException(status_code=400, detail="Choose one of the documents listed for this employee")
+    mime = document_mime(payload.file_b64, payload.content_type)
     data = decode_document_b64(payload.file_b64)
-    ext, ctype = sniff_document(data)
-    label = clean_doc_text(payload.label, 80, "Label")
-    note = clean_doc_text(payload.note, 300, "Note")
+    ext, ctype = sniff_document(data, mime)
     doc_id = f"doc_{uuid.uuid4().hex[:12]}"
     path = f"{APP_NAME}/documents/{owner_id}/{doc_id}.{ext}"
     await asyncio.to_thread(put_object, path, data, ctype)
     doc = {
         "document_id": doc_id,
         "user_id": owner_id,
-        "doc_type": payload.doc_type,
-        "label": label,
-        "note": note,
+        "doc_type": key,
+        "label": None,
+        "note": None,
         "filename": clean_filename(payload.filename, ext),
         "content_type": ctype,
         "size_bytes": len(data),
@@ -4605,7 +4716,7 @@ async def store_employee_document(actor: dict, owner_id: str, payload: DocumentI
         "created_at": now_utc().isoformat(),
     }
     await db.employee_documents.insert_one(dict(doc))
-    await log_activity(actor, "document_uploaded", owner.get("name") or owner_id, payload.doc_type)
+    await log_activity(actor, "document_uploaded", owner.get("name") or owner_id, match.get("name") or key)
     return public_document(doc)
 
 async def list_employee_documents(owner_id: str) -> List[dict]:
@@ -4625,7 +4736,10 @@ async def ensure_document_access(actor: dict, owner_id: str):
 
 @api_router.get("/profile/me/documents")
 async def my_documents(user: dict = Depends(get_current_user)):
-    return {"documents": await list_employee_documents(user["user_id"])}
+    return {
+        "documents": await list_employee_documents(user["user_id"]),
+        "requirements": await requirements_for(user),
+    }
 
 @api_router.post("/profile/me/documents")
 async def upload_my_document(payload: DocumentIn, user: dict = Depends(get_current_user)):
@@ -4634,9 +4748,10 @@ async def upload_my_document(payload: DocumentIn, user: dict = Depends(get_curre
 @api_router.get("/admin/employees/{user_id}/documents")
 async def admin_employee_documents(user_id: str, user: dict = Depends(require_manager)):
     await ensure_document_access(user, user_id)
-    if not await db.users.find_one({"user_id": user_id}, {"_id": 1}):
+    owner = await db.users.find_one({"user_id": user_id}, {"_id": 0, "user_id": 1, "role": 1, "site": 1})
+    if not owner:
         raise HTTPException(status_code=404, detail="Employee not found")
-    return {"documents": await list_employee_documents(user_id)}
+    return {"documents": await list_employee_documents(user_id), "requirements": await requirements_for(owner)}
 
 @api_router.post("/admin/employees/{user_id}/documents")
 async def admin_upload_employee_document(user_id: str, payload: DocumentIn, user: dict = Depends(require_manager)):
@@ -4656,10 +4771,10 @@ async def admin_delete_employee_document(user_id: str, document_id: str, user: d
     await log_activity(user, "document_deleted", user_id, doc.get("doc_type") or "")
     return {"ok": True}
 
-@api_router.get("/admin/documents/missing")
-async def admin_missing_documents(branch: Optional[str] = None, user: dict = Depends(require_manager)):
-    """Who is still missing Aadhaar, PAN or an offer letter. Scoped the same way as the team list."""
-    ids = await scoped_user_ids(user)
+async def paperwork_report(actor: dict, branch: Optional[str] = None, with_files: bool = True) -> dict:
+    """Who is missing a document from the admin list that applies to their role and branch."""
+    requirements = await load_document_requirements()
+    ids = await scoped_user_ids(actor)
     people = await db.users.find(
         {**user_filter(ids), "pending_invite": {"$ne": True}, "role": {"$in": ["employee", "sub_admin"]}},
         {"_id": 0, "user_id": 1, "name": 1, "email": 1, "site": 1, "role": 1, "employee_code": 1},
@@ -4674,22 +4789,29 @@ async def admin_missing_documents(branch: Optional[str] = None, user: dict = Dep
     uids = [p["user_id"] for p in chosen]
     found = []
     if uids:
-        found = await db.employee_documents.find({"user_id": {"$in": uids}}, {"_id": 0}).sort("created_at", -1).to_list(20000)
+        projection = {"_id": 0} if with_files else {"_id": 0, "user_id": 1, "doc_type": 1, "created_at": 1}
+        found = await db.employee_documents.find({"user_id": {"$in": uids}}, projection).sort("created_at", -1).to_list(20000)
     by_user: dict = {}
     for row in found:
-        by_user.setdefault(row["user_id"], []).append(public_document(row))
+        by_user.setdefault(row["user_id"], []).append(row)
+    applicable_keys = []
+    for req in requirements:
+        key = req.get("key")
+        if key and key not in applicable_keys:
+            applicable_keys.append(key)
     employees = []
-    by_type = {key: 0 for key in KEY_DOCUMENT_TYPES}
+    by_type = {key: 0 for key in applicable_keys}
     complete = 0
     for person in chosen:
-        have = {row["doc_type"] for row in by_user.get(person["user_id"], [])}
-        missing = [key for key in KEY_DOCUMENT_TYPES if key not in have]
+        needed = [req["key"] for req in requirements if req.get("key") and requirement_applies(req, person)]
+        have = {row.get("doc_type") for row in by_user.get(person["user_id"], [])}
+        missing = [key for key in needed if key not in have]
         if not missing:
             complete += 1
             continue
         for key in missing:
-            by_type[key] += 1
-        employees.append({
+            by_type[key] = by_type.get(key, 0) + 1
+        row = {
             "user_id": person["user_id"],
             "name": person.get("name"),
             "email": person.get("email"),
@@ -4697,15 +4819,79 @@ async def admin_missing_documents(branch: Optional[str] = None, user: dict = Dep
             "role": person.get("role"),
             "employee_code": person.get("employee_code"),
             "missing": missing,
-            "documents": by_user.get(person["user_id"], []),
-        })
+        }
+        if with_files:
+            row["documents"] = [public_document(item) for item in by_user.get(person["user_id"], [])]
+        employees.append(row)
     employees.sort(key=lambda row: (row["site"] == "Unassigned", row["site"].lower(), (row.get("name") or "").lower()))
     return {
-        "key_types": list(KEY_DOCUMENT_TYPES),
+        "requirements": [public_requirement(req) for req in requirements],
+        "key_types": [req["key"] for req in requirements if req.get("key")],
         "branches": branches,
         "summary": {"staff": len(chosen), "complete": complete, "missing_any": len(employees), "by_type": by_type},
         "employees": employees,
     }
+
+@api_router.get("/admin/documents/missing")
+async def admin_missing_documents(branch: Optional[str] = None, user: dict = Depends(require_manager)):
+    return await paperwork_report(user, branch, with_files=True)
+
+@api_router.get("/admin/document-requirements")
+async def admin_document_requirements(user: dict = Depends(require_admin)):
+    return {"requirements": [public_requirement(row) for row in await load_document_requirements()]}
+
+@api_router.post("/admin/document-requirements")
+async def create_document_requirement(payload: DocumentRequirementIn, user: dict = Depends(require_admin)):
+    name = payload.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Give the document a name")
+    roles, branches = _clean_requirement_scope(payload.roles, payload.branches)
+    existing = await load_document_requirements()
+    doc = {
+        "requirement_id": f"req_{uuid.uuid4().hex[:10]}",
+        "key": _requirement_key(name, {row.get("key") for row in existing}),
+        "name": name,
+        "roles": roles,
+        "branches": branches,
+        "sort": len(existing),
+        "created_at": now_utc().isoformat(),
+        "updated_at": now_utc().isoformat(),
+    }
+    await db.document_requirements.insert_one(dict(doc))
+    await log_activity(user, "document_requirement_created", name, ", ".join(branches) or "all branches")
+    return {"ok": True, "requirement": public_requirement(doc)}
+
+@api_router.patch("/admin/document-requirements/{requirement_id}")
+async def update_document_requirement(requirement_id: str, payload: DocumentRequirementPatch, user: dict = Depends(require_admin)):
+    current = await db.document_requirements.find_one({"requirement_id": requirement_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Document not found")
+    updates = {"updated_at": now_utc().isoformat()}
+    if payload.name is not None:
+        name = payload.name.strip()
+        if len(name) < 2:
+            raise HTTPException(status_code=400, detail="Give the document a name")
+        updates["name"] = name
+    if payload.roles is not None or payload.branches is not None:
+        roles, branches = _clean_requirement_scope(
+            current.get("roles") if payload.roles is None else payload.roles,
+            current.get("branches") if payload.branches is None else payload.branches,
+        )
+        updates["roles"] = roles
+        updates["branches"] = branches
+    await db.document_requirements.update_one({"requirement_id": requirement_id}, {"$set": updates})
+    saved = {**current, **updates}
+    await log_activity(user, "document_requirement_updated", saved.get("name") or requirement_id, "")
+    return {"ok": True, "requirement": public_requirement(saved)}
+
+@api_router.delete("/admin/document-requirements/{requirement_id}")
+async def delete_document_requirement(requirement_id: str, user: dict = Depends(require_admin)):
+    current = await db.document_requirements.find_one({"requirement_id": requirement_id}, {"_id": 0, "name": 1, "key": 1})
+    if not current:
+        raise HTTPException(status_code=404, detail="Document not found")
+    await db.document_requirements.delete_one({"requirement_id": requirement_id})
+    await log_activity(user, "document_requirement_deleted", current.get("name") or requirement_id, current.get("key") or "")
+    return {"ok": True}
 
 def _this_year_occurrence(d: ddate, year: int) -> ddate:
     return occurrence_in_year(d, year)
@@ -5313,6 +5499,77 @@ async def build_morning_digest(actor: dict, day: str) -> dict:
         },
     }
 
+async def build_admin_insights(actor: dict) -> dict:
+    """Today's attendance by branch, plus the queues an admin actually acts on."""
+    day = user_local_today(actor)
+    digest = await build_morning_digest(actor, day)
+    late_by_branch: dict = {}
+    for row in digest["late"]:
+        late_by_branch[row["site"]] = late_by_branch.get(row["site"], 0) + 1
+    branches = []
+    for row in digest["branches"]:
+        late_n = late_by_branch.get(row["branch"], 0)
+        branches.append({
+            "branch": row["branch"],
+            "present": max(0, row["checked_in"] - late_n),
+            "late": late_n,
+            "absent": row["not_checked_in"],
+            "on_leave": row["on_leave"],
+            "headcount": row["headcount"],
+        })
+    totals = {key: sum(row[key] for row in branches) for key in ("present", "late", "absent", "on_leave", "headcount")}
+    ids = await scoped_user_ids(actor)
+    uf = user_filter(ids)
+    face_checks = await db.attendance.count_documents({
+        **uf,
+        "$or": [
+            {"check_in_face_review": True, "check_in_face_review_status": None},
+            {"check_out_face_review": True, "check_out_face_review_status": None},
+        ],
+    })
+    visit_rows = await db.visit_logs.find({"date": day, **uf}, {"_id": 0, "user_id": 1}).to_list(5000)
+    visit_sites: dict = {}
+    if visit_rows:
+        people = {
+            person["user_id"]: person.get("site") or "Unassigned"
+            for person in await db.users.find(
+                {"user_id": {"$in": list({row["user_id"] for row in visit_rows})}},
+                {"_id": 0, "user_id": 1, "site": 1},
+            ).to_list(len(visit_rows))
+        }
+        for row in visit_rows:
+            name = people.get(row["user_id"]) or "Unassigned"
+            visit_sites[name] = visit_sites.get(name, 0) + 1
+    paperwork = await paperwork_report(actor, with_files=False)
+    dept_counts: dict = {}
+    for person in await db.users.find(uf, {"_id": 0, "department": 1}).to_list(2000):
+        key = person.get("department") or "Unassigned"
+        dept_counts[key] = dept_counts.get(key, 0) + 1
+    return {
+        "date": day,
+        "branches": branches,
+        "totals": totals,
+        "pending": {
+            "leave": digest["pending"]["leave"],
+            "regularisations": digest["pending"]["corrections"],
+            "face_checks": face_checks,
+        },
+        "top_late": [
+            {"user_id": row["user_id"], "name": row.get("name"), "site": row.get("site"), "late_by_minutes": row["late_by_minutes"]}
+            for row in digest["late"][:8]
+        ],
+        "visits": {
+            "total": len(visit_rows),
+            "by_branch": [{"branch": name, "count": count} for name, count in sorted(visit_sites.items(), key=lambda item: (-item[1], item[0].lower()))],
+        },
+        "documents": {
+            "staff": paperwork["summary"]["staff"],
+            "complete": paperwork["summary"]["complete"],
+            "missing": paperwork["summary"]["missing_any"],
+        },
+        "departments": [{"name": name, "count": count} for name, count in sorted(dept_counts.items(), key=lambda item: -item[1])],
+    }
+
 async def run_morning_digest(day_key: str):
     subs = await db.push_subscriptions.find({}, {"_id": 0}).to_list(5000)
     by_user: dict = {}
@@ -5337,6 +5594,10 @@ async def run_morning_digest(day_key: str):
         {"$set": {"status": "done", "sent": sent}},
         upsert=True,
     )
+
+@api_router.get("/admin/insights")
+async def admin_insights(user: dict = Depends(require_manager)):
+    return await build_admin_insights(user)
 
 @api_router.get("/admin/morning-digest")
 async def admin_morning_digest(date: Optional[str] = None, user: dict = Depends(require_manager)):
@@ -5385,6 +5646,7 @@ def _month_bounds(month: str):
 
 SESSION_KEYS = ("record_id", "check_in", "check_out", "net_work_minutes", "duration_minutes", "total_break_minutes",
                 "breaks", "late_by_minutes", "early_by_minutes", "auto_closed", "auto_close_reason", "over_cap", "over_break", "regularized",
+                "regularized_by", "regularized_at",
                 "check_in_branch", "check_out_branch", "status",
                 "check_in_photo_path", "check_out_photo_path", "photos_purged_at",
                 "check_in_face_verified", "check_out_face_verified",
@@ -5418,8 +5680,9 @@ async def build_calendar(u: dict, month: str) -> dict:
         while cur <= min(ddate.fromisoformat(lv["end_date"]), last):
             leave_by_date[cur.isoformat()] = lv
             cur += timedelta(days=1)
-    regs = {r["date"]: r for r in await db.regularizations.find(
-        {"user_id": uid, "date": {"$gte": f, "$lte": t}}, {"_id": 0}).sort("created_at", 1).to_list(500)}
+    named_regs = await _reg_with_names(await db.regularizations.find(
+        {"user_id": uid, "date": {"$gte": f, "$lte": t}}, {"_id": 0}).sort("created_at", 1).to_list(500))
+    regs = {r["date"]: r for r in named_regs}
     visits_by_date: dict = {}
     for visit in await db.visit_logs.find(
         {"user_id": uid, "date": {"$gte": f, "$lte": t}}, {"_id": 0}
@@ -5643,7 +5906,7 @@ async def admin_regularizations(status: Optional[str] = "pending", user: dict = 
     items = await db.regularizations.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     return {"items": await _reg_with_names(items)}
 
-async def apply_regularization(reg: dict, emp: dict):
+async def apply_regularization(reg: dict, emp: dict, approver: dict):
     tz = emp.get("timezone") or DEFAULT_TZ
     cin, cout = _local_iso(reg["date"], reg["check_in"], tz), _local_iso(reg["date"], reg["check_out"], tz)
     day_recs = await db.attendance.find({"user_id": emp["user_id"], "date": reg["date"]}, {"_id": 0}).sort("check_in", 1).to_list(50)
@@ -5656,8 +5919,10 @@ async def apply_regularization(reg: dict, emp: dict):
         late = late_minutes(parse_iso(cin), day, timing, tz)
     else:
         late = compute_late_minutes(cin, emp)
+    approved_at = now_utc().isoformat()
     fields = {"check_in": cin, "check_out": cout, "status": "off_duty", "on_break": False, "auto_closed": False,
               "auto_close_reason": None, "regularized": True, "regularization_id": reg["request_id"],
+              "regularized_by": approver["user_id"], "regularized_at": approved_at,
               "late_by_minutes": late,
               "over_break": breaks > int(emp.get("break_max_minutes") if emp.get("break_max_minutes") is not None else 60), **calc}
     if timing.uses_schedule:
@@ -5678,12 +5943,13 @@ async def apply_regularization(reg: dict, emp: dict):
             "auto_closed": False, "over_cap": False, "late_by_minutes": 0}})
 
 @api_router.post("/admin/regularizations/{request_id}/decide")
-async def decide_regularization(request_id: str, payload: RegularizationDecision, user: dict = Depends(require_admin)):
+async def decide_regularization(request_id: str, payload: RegularizationDecision, user: dict = Depends(require_manager)):
     reg = await db.regularizations.find_one({"request_id": request_id}, {"_id": 0})
     if not reg:
         raise HTTPException(status_code=404, detail="Not found")
     if reg["user_id"] == user["user_id"]:
         raise HTTPException(status_code=403, detail="You cannot decide your own attendance correction")
+    await ensure_in_scope(user, reg["user_id"])
     note = (payload.note or "").strip()
     if payload.decision == "rejected" and not note:
         raise HTTPException(status_code=400, detail="Add a note explaining why it was rejected")
@@ -5695,7 +5961,7 @@ async def decide_regularization(request_id: str, payload: RegularizationDecision
         raise HTTPException(status_code=400, detail="This request was already decided")
     emp = await db.users.find_one({"user_id": reg["user_id"]}, {"_id": 0, "password_hash": 0, "face_descriptor": 0})
     if payload.decision == "approved":
-        await apply_regularization(reg, emp)
+        await apply_regularization(reg, emp, user)
     await log_activity(user, f"regularization_{payload.decision}", emp.get("name") or reg["user_id"],
                        f"{reg['date']} {reg['check_in']}-{reg['check_out']}" + (f" · {note}" if note else ""))
     nice = ddate.fromisoformat(reg["date"]).strftime("%d %b")
@@ -5839,6 +6105,7 @@ app.add_middleware(
 async def startup():
     init_storage()
     await ensure_indexes()
+    await ensure_document_requirements()
     await recalc_attendance_migration()
     _track(asyncio.create_task(run_selfie_purge()))
     _track(asyncio.create_task(auto_close_loop()))

@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ADMIN_NAV, visibleAdminNav } from "./adminNav.mjs";
+
+test("the console is grouped and payroll is admin only", () => {
+  assert.deepEqual(ADMIN_NAV.map((section) => section.id), [
+    "attendance", "people", "payroll", "documents", "settings",
+  ]);
+  const admin = visibleAdminNav(true).flatMap((section) => section.items.map((item) => item.id));
+  const sub = visibleAdminNav(false).flatMap((section) => section.items.map((item) => item.id));
+  assert.ok(admin.includes("payroll"));
+  assert.ok(admin.includes("corrections"));
+  assert.ok(admin.includes("documents"));
+  assert.equal(sub.includes("payroll"), false);
+  assert.equal(sub.includes("chats"), false);
+  assert.equal(sub.includes("settings"), false);
+  assert.equal(sub.includes("branches"), false);
+  assert.ok(sub.includes("corrections"));
+  assert.ok(sub.includes("documents"));
+  assert.ok(sub.includes("leave"));
+  assert.deepEqual(visibleAdminNav(false).map((section) => section.id), [
+    "attendance", "people", "documents",
+  ]);
+});

@@ -2,14 +2,22 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import DocumentVault from "@/components/DocumentVault";
-import { FileText } from "@phosphor-icons/react";
+import { FileText, Trash } from "@phosphor-icons/react";
 
-const LABEL = { aadhaar: "Aadhaar", pan: "PAN", offer_letter: "Offer letter" };
+const ROLES = [
+  ["employee", "Employees"],
+  ["sub_admin", "Sub-admins"],
+  ["admin", "Admins"],
+];
 
 export default function DocumentsTab({ isAdmin }) {
   const [branch, setBranch] = useState("all");
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(null);
+  const [name, setName] = useState("");
+  const [roles, setRoles] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [busy, setBusy] = useState(false);
 
   const load = (next = branch) => {
     const params = next !== "all" ? { branch: next } : {};
@@ -20,11 +28,113 @@ export default function DocumentsTab({ isAdmin }) {
 
   useEffect(() => { load("all"); }, []);
 
+  const requirements = data?.requirements || [];
   const summary = data?.summary;
   const rows = data?.employees || [];
+  const labelFor = (key) => requirements.find(item => item.key === key)?.name || key;
+
+  const toggle = (list, setList, value) => {
+    setList(list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
+  };
+
+  const create = async () => {
+    const trimmed = name.trim();
+    if (trimmed.length < 2) return toast.error("Give the document a name");
+    setBusy(true);
+    try {
+      await api.post("/admin/document-requirements", { name: trimmed, roles, branches });
+      setName("");
+      setRoles([]);
+      setBranches([]);
+      toast.success("Document added to the list");
+      load(branch);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not add that document");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rename = async (item, next) => {
+    const trimmed = next.trim();
+    if (!trimmed || trimmed === item.name) return;
+    try {
+      await api.patch(`/admin/document-requirements/${item.requirement_id}`, { name: trimmed });
+      load(branch);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not rename");
+    }
+  };
+
+  const remove = async (item) => {
+    try {
+      await api.delete(`/admin/document-requirements/${item.requirement_id}`);
+      toast.success("Removed from the required list");
+      load(branch);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not remove");
+    }
+  };
 
   return (
-    <div data-testid="documents-tab">
+    <div data-testid="documents-tab" className="space-y-6">
+      {isAdmin && (
+        <div className="border border-border bg-card" data-testid="document-requirements">
+          <div className="p-4 border-b border-border flex items-center gap-2">
+            <FileText size={16} weight="bold" className="text-primary"/>
+            <span className="label-overline">Required documents</span>
+          </div>
+          <div className="divide-y divide-border">
+            {requirements.map(item => (
+              <div key={item.requirement_id} className="p-4 flex items-start justify-between gap-3 flex-wrap" data-testid={`requirement-${item.key}`}>
+                <div className="min-w-0 flex-1">
+                  <input defaultValue={item.name} key={`${item.requirement_id}-${item.name}`}
+                    onBlur={e => rename(item, e.target.value)} data-testid={`requirement-name-${item.key}`}
+                    className="bg-background border border-border px-2 py-1.5 text-sm w-full max-w-sm"/>
+                  <div className="text-[10px] text-muted-foreground mt-1">
+                    {(item.roles || []).length ? item.roles.join(", ") : "All roles"}
+                    {" · "}
+                    {(item.branches || []).length ? item.branches.join(", ") : "All branches"}
+                  </div>
+                </div>
+                <button type="button" onClick={() => remove(item)} data-testid={`requirement-delete-${item.key}`}
+                  className="p-2 text-muted-foreground hover:text-[#FF3B30]" title="Remove from the list">
+                  <Trash size={16} weight="bold"/>
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="p-4 border-t border-border space-y-3">
+            <label className="block">
+              <span className="label-overline mb-1.5 block">New document</span>
+              <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Degree certificate" data-testid="requirement-new-name"
+                className="w-full max-w-sm bg-background border border-border px-3 py-2 text-sm"/>
+            </label>
+            <div className="flex flex-wrap gap-3 text-xs" data-testid="requirement-roles">
+              {ROLES.map(([id, text]) => (
+                <label key={id} className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={roles.includes(id)} onChange={() => toggle(roles, setRoles, id)} data-testid={`requirement-role-${id}`}/>
+                  {text}
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs" data-testid="requirement-branches">
+              {(data?.branches || []).filter(item => item !== "Unassigned").map(item => (
+                <label key={item} className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={branches.includes(item)} onChange={() => toggle(branches, setBranches, item)}/>
+                  {item}
+                </label>
+              ))}
+              <span className="text-muted-foreground self-center">Leave roles and branches empty to require it for everyone.</span>
+            </div>
+            <button type="button" onClick={create} disabled={busy} data-testid="requirement-add"
+              className="bg-foreground text-background px-4 py-2 text-sm disabled:opacity-50">
+              Add to list
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="border border-border bg-card">
         <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
@@ -40,14 +150,14 @@ export default function DocumentsTab({ isAdmin }) {
             onChange={e => { setBranch(e.target.value); setOpen(null); load(e.target.value); }}
             className="bg-background border border-border px-2 py-1.5 text-sm">
             <option value="all">All branches</option>
-            {(data?.branches || []).map(name => <option key={name} value={name}>{name}</option>)}
+            {(data?.branches || []).map(item => <option key={item} value={item}>{item}</option>)}
           </select>
         </div>
         {summary && (
           <div className="px-4 py-3 border-b border-border flex flex-wrap gap-2 text-[11px]" data-testid="documents-summary">
-            <span className="border border-border px-2 py-1">Aadhaar {summary.by_type?.aadhaar ?? 0}</span>
-            <span className="border border-border px-2 py-1">PAN {summary.by_type?.pan ?? 0}</span>
-            <span className="border border-border px-2 py-1">Offer letter {summary.by_type?.offer_letter ?? 0}</span>
+            {requirements.map(item => (
+              <span key={item.key} className="border border-border px-2 py-1">{item.name} {summary.by_type?.[item.key] ?? 0}</span>
+            ))}
             <span className="text-muted-foreground self-center">{summary.complete} complete</span>
           </div>
         )}
@@ -61,7 +171,7 @@ export default function DocumentsTab({ isAdmin }) {
                   <div className="mt-2 flex flex-wrap gap-1">
                     {(emp.missing || []).map(key => (
                       <span key={key} className="text-[10px] uppercase bg-[#FF3B30]/10 text-[#FF3B30] px-1.5 py-0.5" data-testid={`missing-${emp.user_id}-${key}`}>
-                        {LABEL[key] || key}
+                        {labelFor(key)}
                       </span>
                     ))}
                   </div>
@@ -80,7 +190,7 @@ export default function DocumentsTab({ isAdmin }) {
             </div>
           ))}
           {data && rows.length === 0 && (
-            <div className="p-8 text-sm text-muted-foreground text-center">Everyone in this view has Aadhaar, PAN and an offer letter.</div>
+            <div className="p-8 text-sm text-muted-foreground text-center">Everyone in this view has the documents listed for them.</div>
           )}
           {!data && <div className="p-8 text-sm text-muted-foreground text-center">Loading…</div>}
         </div>
