@@ -63,22 +63,14 @@ export default function Login() {
       <div className="h-1 shrink-0 bg-primary" aria-hidden="true" />
 
       <div className="flex flex-1 flex-col lg:px-8 lg:py-10">
-        <header className="flex items-center gap-4 px-5 pb-2 pt-6 lg:hidden" data-testid="login-brand">
-          <Crest className="h-36" sizes="144px" />
-          <div className="min-w-0 leading-tight">
-            <div className="text-[1.7rem] leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
-            <div className="mt-1 text-xs font-semibold tracking-[0.16em] text-foreground/80">KELASA</div>
-          </div>
+        <header className="px-5 pb-1 pt-6 lg:hidden">
+          <BrandLockup crestClass="h-32" sizes="144px" />
         </header>
 
         <div className="flex w-full flex-1 flex-col lg:my-auto lg:mx-auto lg:max-w-5xl lg:min-h-[36rem] lg:flex-none lg:grid lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:border lg:border-border lg:bg-card">
-          <aside className="on-dark hidden flex-col justify-between bg-[#0D0D12] p-10 text-white lg:flex xl:p-12">
-            <div>
-              <Crest className="h-56" sizes="220px" />
-              <div className="mt-6 text-5xl leading-none text-white" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
-              <div className="mt-3 text-sm font-semibold tracking-[0.18em] text-white/80">KELASA</div>
-            </div>
-            <div className="mt-10">
+          <aside className="on-dark hidden flex-col items-center justify-between bg-[#0D0D12] p-10 text-center text-white lg:flex xl:p-12">
+            <BrandLockup crestClass="h-48" sizes="200px" onDark />
+            <div className="mt-10 w-full">
               <div className="grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
                 <Feature tone="dark" icon={<ClockClockwise size={18} weight="bold" />} label={t("login.attendance")} />
                 <Feature tone="dark" icon={<MapTrifold size={18} weight="bold" />} label={t("login.field")} />
@@ -275,6 +267,19 @@ export default function Login() {
 
 const CREST_W = 1186;
 const CREST_H = 1511;
+
+function BrandLockup({ crestClass, sizes, onDark = false }) {
+  return (
+    <div className="flex flex-col items-center text-center" data-testid="login-brand">
+      <Crest className={crestClass} sizes={sizes} />
+      <p className={`mt-4 flex items-baseline justify-center gap-2.5 ${onDark ? "text-white" : "text-foreground"}`}>
+        <span className="text-[1.7rem] leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</span>
+        <span className={`inline-block h-4 w-px self-center ${onDark ? "bg-white/40" : "bg-foreground/30"}`} aria-hidden="true" />
+        <span className="text-[1.15rem] font-semibold leading-none tracking-[0.16em]" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>KELASA</span>
+      </p>
+    </div>
+  );
+}
 
 function crestSrcSet(base) {
   return `${base}-1x.png 395w, ${base}-2x.png 791w, ${base}.png ${CREST_W}w`;
