@@ -59,7 +59,7 @@ export default function LiveTab() {
       <div className="border border-border bg-card">
         <div className="p-4 flex items-center justify-between border-b border-border flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Broadcast size={16} weight="bold" className={liveOn ? "text-[#00E676]" : "text-muted-foreground"}/>
+            <Broadcast size={16} weight="bold" className={liveOn ? "text-[#047857]" : "text-muted-foreground"}/>
             <span className="label-overline">Live Field Map</span>
             <span className="text-xs text-muted-foreground ml-1 hidden sm:inline">
               {liveEmployees.filter(e => e.lat != null).length} tracking · refreshes every 15s
@@ -68,8 +68,8 @@ export default function LiveTab() {
           <div className="flex items-center gap-3">
             <span className="font-mono text-xs text-muted-foreground" data-testid="live-count">{liveEmployees.length} ON DUTY</span>
             <button onClick={() => setLiveOn(v => !v)} data-testid="live-toggle"
-              className={`text-[10px] label-overline flex items-center gap-1.5 border px-2 py-1 transition-colors ${liveOn ? "border-[#00E676] text-[#00E676]" : "border-border text-muted-foreground hover:text-foreground"}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${liveOn ? "bg-[#00E676] animate-pulse" : "bg-muted-foreground"}`}/>
+              className={`text-[10px] label-overline flex items-center gap-1.5 border px-2 py-1 transition-colors ${liveOn ? "border-[#047857] text-[#047857]" : "border-border text-muted-foreground hover:text-foreground"}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${liveOn ? "bg-[#047857] animate-pulse" : "bg-muted-foreground"}`}/>
               {liveOn ? "LIVE" : "PAUSED"}
             </button>
           </div>
