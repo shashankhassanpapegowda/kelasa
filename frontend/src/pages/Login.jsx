@@ -63,43 +63,27 @@ export default function Login() {
       <div className="h-1 shrink-0 bg-primary" aria-hidden="true" />
 
       <div className="flex flex-1 flex-col lg:px-8 lg:py-10">
-        <header className="flex items-start justify-between gap-3 px-5 pb-2 pt-5 lg:hidden" data-testid="login-brand">
-          <div className="flex min-w-0 items-center gap-3">
-            <Crest className="h-16 w-16" />
-            <div className="min-w-0 leading-tight">
-              <div className="text-[1.7rem] leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
-              <div className="mt-1 text-xs font-semibold tracking-[0.16em] text-foreground/80">KELASA</div>
-            </div>
+        <header className="flex items-center gap-4 px-5 pb-2 pt-6 lg:hidden" data-testid="login-brand">
+          <Crest className="h-36" sizes="144px" />
+          <div className="min-w-0 leading-tight">
+            <div className="text-[1.7rem] leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
+            <div className="mt-1 text-xs font-semibold tracking-[0.16em] text-foreground/80">KELASA</div>
           </div>
         </header>
-
-        <p className="px-5 pb-4 text-xs font-medium text-muted-foreground lg:hidden" data-testid="login-campuses">
-          <span className="mr-2 uppercase tracking-[0.14em]">{t("login.campusLabel")}</span>
-          <span className="text-foreground">{t("login.campuses")}</span>
-        </p>
 
         <div className="flex w-full flex-1 flex-col lg:my-auto lg:mx-auto lg:max-w-5xl lg:min-h-[36rem] lg:flex-none lg:grid lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:border lg:border-border lg:bg-card">
           <aside className="on-dark hidden flex-col justify-between bg-[#0D0D12] p-10 text-white lg:flex xl:p-12">
             <div>
-              <Crest className="h-28 w-28" />
+              <Crest className="h-56" sizes="220px" />
               <div className="mt-6 text-5xl leading-none text-white" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
               <div className="mt-3 text-sm font-semibold tracking-[0.18em] text-white/80">KELASA</div>
-              <h2 className="mt-8 max-w-sm text-2xl font-semibold leading-snug tracking-tight text-white">
-                {t("login.hero")}
-              </h2>
-              <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/75">
-                {t("login.heroBody")}
-              </p>
             </div>
             <div className="mt-10">
               <div className="grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
                 <Feature tone="dark" icon={<ClockClockwise size={18} weight="bold" />} label={t("login.attendance")} />
                 <Feature tone="dark" icon={<MapTrifold size={18} weight="bold" />} label={t("login.field")} />
-                <Feature tone="dark" icon={<ShieldCheck size={18} weight="bold" />} label={t("login.roles")} />
+                <Feature icon={<ShieldCheck size={18} weight="bold" />} label={t("login.roles")} tone="dark" />
               </div>
-              <p className="mt-6 text-xs font-medium tracking-wide text-white/80" data-testid="login-campuses-desktop">
-                {t("login.campusLabel")} · {t("login.campuses")}
-              </p>
             </div>
           </aside>
 
@@ -112,6 +96,11 @@ export default function Login() {
             <h1 className="max-w-md text-3xl font-semibold leading-[1.15] tracking-tight lg:text-4xl">
               {mode === "login" ? t("login.title") : t("login.resetTitle")}
             </h1>
+            {mode === "login" && (
+              <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground" data-testid="login-support">
+                {t("login.support")}
+              </p>
+            )}
 
             {mode === "login" ? (
               <form onSubmit={submit} className="mt-6 max-w-md space-y-4" data-testid="login-form" aria-busy={busy}>
@@ -274,8 +263,9 @@ export default function Login() {
             <Feature icon={<MapTrifold size={18} weight="bold" />} label={t("login.field")} />
             <Feature icon={<ShieldCheck size={18} weight="bold" />} label={t("login.roles")} />
           </div>
-          <p className="mt-4 text-center text-[11px] tracking-wide text-muted-foreground lg:mt-0" data-testid="powered-by">
-            {t("login.powered")}
+          <p className="mt-4 flex items-center justify-center gap-2 text-center text-[11px] tracking-wide text-muted-foreground lg:mt-0" data-testid="powered-by">
+            <Crest className="h-8" sizes="32px" />
+            <span>{t("login.powered")}</span>
           </p>
         </footer>
       </div>
@@ -283,12 +273,35 @@ export default function Login() {
   );
 }
 
-function Crest({ className = "" }) {
+const CREST_W = 1186;
+const CREST_H = 1511;
+
+function crestSrcSet(base) {
+  return `${base}-1x.png 395w, ${base}-2x.png 791w, ${base}.png ${CREST_W}w`;
+}
+
+function Crest({ className = "", sizes = "144px" }) {
   const img = "h-full w-full bg-transparent object-contain";
   return (
-    <span className={`kelasa-crest relative inline-block shrink-0 ${className}`}>
-      <img src="/icons/logo-mark.png" alt="" width={512} height={512} className={`crest-ink ${img}`} />
-      <img src="/icons/logo-mark-white.png" alt="" width={512} height={512} className={`crest-white absolute inset-0 ${img}`} />
+    <span className={`kelasa-crest relative inline-block shrink-0 ${className}`} style={{ aspectRatio: `${CREST_W} / ${CREST_H}` }}>
+      <img
+        src="/icons/logo-mark.png"
+        srcSet={crestSrcSet("/icons/logo-mark")}
+        sizes={sizes}
+        width={CREST_W}
+        height={CREST_H}
+        alt=""
+        className={`crest-ink ${img}`}
+      />
+      <img
+        src="/icons/logo-mark-white.png"
+        srcSet={crestSrcSet("/icons/logo-mark-white")}
+        sizes={sizes}
+        width={CREST_W}
+        height={CREST_H}
+        alt=""
+        className={`crest-white absolute inset-0 ${img}`}
+      />
     </span>
   );
 }
