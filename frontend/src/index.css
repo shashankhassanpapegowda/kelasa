@@ -200,6 +200,35 @@ html[lang="kn"] a {
   .kelasa-login .loading-bar::after { animation: none; width: 100%; }
 }
 
+/* Crest: dark mark on light surfaces, white mark on a dark surface. */
+.kelasa-crest .crest-white { display: none; }
+.on-dark .kelasa-crest .crest-ink { display: none; }
+.on-dark .kelasa-crest .crest-white { display: block; }
+
+@media (prefers-color-scheme: dark) {
+  .kelasa-login {
+    --background: 240 14% 7%;
+    --foreground: 0 0% 96%;
+    --card: 240 10% 11%;
+    --card-foreground: 0 0% 96%;
+    --popover: 240 10% 11%;
+    --popover-foreground: 0 0% 96%;
+    --muted: 240 6% 16%;
+    --muted-foreground: 220 8% 74%;
+    --border: 240 5% 24%;
+    --input: 240 5% 24%;
+    --secondary: 240 6% 16%;
+    --secondary-foreground: 0 0% 96%;
+    --accent: 240 6% 16%;
+    --accent-foreground: 0 0% 96%;
+  }
+  .kelasa-login .text-primary { color: #c5d2ff; }
+  .kelasa-login .bg-primary { background-color: #0047ff; color: #fff; }
+  .kelasa-login .login-alert { color: #ffb4ab; }
+  .kelasa-login .kelasa-crest .crest-ink { display: none; }
+  .kelasa-login .kelasa-crest .crest-white { display: block; }
+}
+
 /* Installed PWA safe areas. env() is 0 on desktop and in browsers that
    already lay content out inside the safe area, so these match the
    Tailwind utilities they override and do not move other screens. */

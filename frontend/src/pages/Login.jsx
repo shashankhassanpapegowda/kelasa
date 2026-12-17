@@ -65,11 +65,10 @@ export default function Login() {
       <div className="flex flex-1 flex-col lg:px-8 lg:py-10">
         <header className="flex items-start justify-between gap-3 px-5 pb-2 pt-5 lg:hidden" data-testid="login-brand">
           <div className="flex min-w-0 items-center gap-3">
-            <Crest className="h-16 w-16 shrink-0 border border-border" />
+            <Crest className="h-16 w-16" />
             <div className="min-w-0 leading-tight">
               <div className="text-[1.7rem] leading-none" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
               <div className="mt-1 text-xs font-semibold tracking-[0.16em] text-foreground/80">KELASA</div>
-              <div className="mt-1 text-[11px] leading-snug text-muted-foreground">Gyarahalli Thammayya Groups</div>
             </div>
           </div>
         </header>
@@ -80,13 +79,11 @@ export default function Login() {
         </p>
 
         <div className="flex w-full flex-1 flex-col lg:my-auto lg:mx-auto lg:max-w-5xl lg:min-h-[36rem] lg:flex-none lg:grid lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:border lg:border-border lg:bg-card">
-          <aside className="hidden flex-col justify-between bg-foreground p-10 text-white lg:flex xl:p-12">
+          <aside className="on-dark hidden flex-col justify-between bg-[#0D0D12] p-10 text-white lg:flex xl:p-12">
             <div>
               <Crest className="h-28 w-28" />
               <div className="mt-6 text-5xl leading-none text-white" style={{ fontFamily: "'Hubballi', sans-serif" }}>ಕೆಲಸ</div>
               <div className="mt-3 text-sm font-semibold tracking-[0.18em] text-white/80">KELASA</div>
-              <p className="mt-2 text-sm text-white/85">Gyarahalli Thammayya Groups</p>
-              <p className="mt-1 text-sm text-white/75" data-testid="login-motto">{t("login.motto")}</p>
               <h2 className="mt-8 max-w-sm text-2xl font-semibold leading-snug tracking-tight text-white">
                 {t("login.hero")}
               </h2>
@@ -103,10 +100,6 @@ export default function Login() {
               <p className="mt-6 text-xs font-medium tracking-wide text-white/80" data-testid="login-campuses-desktop">
                 {t("login.campusLabel")} · {t("login.campuses")}
               </p>
-              <div className="mt-3 flex items-center gap-2.5 text-white/70">
-                <img src="/icons/icon-512.png" alt="" className="h-6 w-6 bg-white object-contain" />
-                <span className="text-[11px] tracking-wide">{t("login.powered")}</span>
-              </div>
             </div>
           </aside>
 
@@ -177,7 +170,7 @@ export default function Login() {
                 </div>
 
                 {error && (
-                  <p id={errorId} role="alert" className="flex items-start gap-2 text-sm font-medium text-[#9B1C1C]" data-testid="login-error">
+                  <p id={errorId} role="alert" className="login-alert flex items-start gap-2 text-sm font-medium text-[#9B1C1C]" data-testid="login-error">
                     <WarningCircle size={16} weight="bold" className="mt-0.5 shrink-0" aria-hidden="true" />
                     <span>{error}</span>
                   </p>
@@ -239,7 +232,7 @@ export default function Login() {
                       />
                     </div>
                     {error && (
-                      <p id={errorId} role="alert" className="flex items-start gap-2 text-sm font-medium text-[#9B1C1C]" data-testid="forgot-error">
+                      <p id={errorId} role="alert" className="login-alert flex items-start gap-2 text-sm font-medium text-[#9B1C1C]" data-testid="forgot-error">
                         <WarningCircle size={16} weight="bold" className="mt-0.5 shrink-0" aria-hidden="true" />
                         <span>{error}</span>
                       </p>
@@ -275,16 +268,15 @@ export default function Login() {
           </section>
         </div>
 
-        <footer className="mt-auto px-5 py-6 lg:hidden">
-          <div className="grid grid-cols-3 gap-3 border-t border-border pt-5">
+        <footer className="mt-auto px-5 pb-5 pt-4">
+          <div className="grid grid-cols-3 gap-3 border-t border-border pt-5 lg:hidden">
             <Feature icon={<ClockClockwise size={18} weight="bold" />} label={t("login.attendance")} />
             <Feature icon={<MapTrifold size={18} weight="bold" />} label={t("login.field")} />
             <Feature icon={<ShieldCheck size={18} weight="bold" />} label={t("login.roles")} />
           </div>
-          <div className="mt-5 flex items-center gap-2.5 text-muted-foreground" data-testid="powered-by">
-            <img src="/icons/icon-512.png" alt="" className="h-6 w-6 border border-border bg-white object-contain" />
-            <span className="text-[11px] tracking-wide">{t("login.powered")}</span>
-          </div>
+          <p className="mt-4 text-center text-[11px] tracking-wide text-muted-foreground lg:mt-0" data-testid="powered-by">
+            {t("login.powered")}
+          </p>
         </footer>
       </div>
     </div>
@@ -292,14 +284,12 @@ export default function Login() {
 }
 
 function Crest({ className = "" }) {
+  const img = "h-full w-full bg-transparent object-contain";
   return (
-    <img
-      src="/icons/icon-512.png"
-      alt=""
-      width={512}
-      height={512}
-      className={`bg-white object-contain ${className}`}
-    />
+    <span className={`kelasa-crest relative inline-block shrink-0 ${className}`}>
+      <img src="/icons/logo-mark.png" alt="" width={512} height={512} className={`crest-ink ${img}`} />
+      <img src="/icons/logo-mark-white.png" alt="" width={512} height={512} className={`crest-white absolute inset-0 ${img}`} />
+    </span>
   );
 }
 
