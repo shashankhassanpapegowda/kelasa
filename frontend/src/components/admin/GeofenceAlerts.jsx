@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { fmtAgo } from "@/lib/format";
+import { geofenceAlertSignals, hideAcknowledged, pendingGeofenceAlerts } from "@/lib/geofenceAlerts.mjs";
 import { Siren, SpeakerHigh, SpeakerSlash, Check, MapTrifold } from "@phosphor-icons/react";
 
 const POLL_MS = 15000;
@@ -24,23 +25,20 @@ export default function GeofenceAlerts({ onShowMap }) {
   const [alerts, setAlerts] = useState([]);
   const [muted, setMuted] = useState(() => localStorage.getItem("kelasa_alert_muted") === "1");
   const seen = useRef(null);
+  const acked = useRef(new Set());
 
   useEffect(() => {
     const load = async () => {
       try {
         const { data } = await api.get("/admin/geofence-alerts");
-        const active = data.active || [];
-        const levels = new Map(active.map(a => [a.alert_id, a.escalation_level]));
-        if (seen.current) {
-          const fresh = active.filter(a => !seen.current.has(a.alert_id) && a.needs_attention);
-          const escalated = active.filter(a => seen.current.has(a.alert_id) && a.escalation_level > seen.current.get(a.alert_id));
-          if (fresh.length || escalated.length) {
-            if (localStorage.getItem("kelasa_alert_muted") !== "1") beep();
-            fresh.forEach(a => toast.error(`${a.name} left the branch area`));
-            escalated.forEach(a => toast.error(`${a.name} still outside · ${a.minutes_outside} min`));
-          }
+        const active = hideAcknowledged(data.active || [], acked.current);
+        const { fresh, escalated } = geofenceAlertSignals(seen.current, active);
+        if (fresh.length || escalated.length) {
+          if (localStorage.getItem("kelasa_alert_muted") !== "1") beep();
+          fresh.forEach(a => toast.error(`${a.name} left the branch area`));
+          escalated.forEach(a => toast.error(`${a.name} still outside · ${a.minutes_outside} min`));
         }
-        seen.current = levels;
+        seen.current = new Map(active.map(a => [a.alert_id, a.escalation_level]));
         setAlerts(active);
       } catch { /* silent polling */ }
     };
@@ -57,13 +55,18 @@ export default function GeofenceAlerts({ onShowMap }) {
   };
 
   const ack = async (a) => {
+    acked.current.add(a.alert_id);
+    setAlerts(list => hideAcknowledged(list, acked.current));
     try {
       await api.post(`/admin/geofence-alerts/${a.alert_id}/ack`);
-      setAlerts(list => list.map(x => x.alert_id === a.alert_id ? { ...x, needs_attention: false } : x));
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not acknowledge"); }
+    } catch (e) {
+      acked.current.delete(a.alert_id);
+      setAlerts(list => list.map(x => x.alert_id === a.alert_id ? { ...x, needs_attention: true } : x));
+      toast.error(e?.response?.data?.detail || "Could not acknowledge");
+    }
   };
 
-  const pending = alerts.filter(a => a.needs_attention);
+  const pending = pendingGeofenceAlerts(alerts);
   if (!pending.length) return null;
 
   return (
