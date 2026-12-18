@@ -151,7 +151,7 @@ export default function OverviewTab() {
             <span className="font-mono text-xs text-muted-foreground">{attendance.length} SESSIONS</span>
           </div>
         </div>
-        <div className="stack-wrap max-h-[520px] overflow-auto" data-testid="attendance-log">
+        <div className="stack-wrap md:max-h-[520px] md:overflow-auto" data-testid="attendance-log">
           <table className="stack-table w-full text-sm">
             <thead className="text-[10px] label-overline">
               <tr className="border-b border-border">
