@@ -528,16 +528,19 @@ async def track_zone(user: dict, record: dict, lat: float, lng: float, accuracy:
         await resolve_alerts({"alert_id": open_alert["alert_id"]}, now_iso, f"back inside {inside}")
     elif not inside and open_alert:
         updates = {"lat": lat, "lng": lng, "distance_m": int(gap), "nearest_branch": nearest["name"], "last_seen_at": now_iso}
-        every = await escalate_minutes()
-        minutes = int((now_utc() - parse_iso(open_alert["created_at"])).total_seconds() // 60)
-        level = minutes // every
-        if level > (open_alert.get("pushed_level") or 0):
-            updates["pushed_level"] = level
-            spawn_push(user["user_id"], {
-                "title": f"{user.get('name')} still outside · {minutes} min",
-                "body": f"{int(gap)} m outside {nearest['name']}",
-                "tag": open_alert["alert_id"], "url": PUSH_URL["geofence_alerts"],
-            })
+        # One open alert per shift. A later or delayed outside ping updates that
+        # row; it must not start a second breach or undo an acknowledgement.
+        if not open_alert.get("acknowledged_at"):
+            every = await escalate_minutes()
+            minutes = int((now_utc() - parse_iso(open_alert["created_at"])).total_seconds() // 60)
+            level = minutes // every
+            if level > (open_alert.get("pushed_level") or 0):
+                updates["pushed_level"] = level
+                spawn_push(user["user_id"], {
+                    "title": f"{user.get('name')} still outside · {minutes} min",
+                    "body": f"{int(gap)} m outside {nearest['name']}",
+                    "tag": open_alert["alert_id"], "url": PUSH_URL["geofence_alerts"],
+                })
         await db.geofence_alerts.update_one({"alert_id": open_alert["alert_id"]}, {"$set": updates})
     elif not inside:
         alert_id = f"gfa_{uuid.uuid4().hex[:12]}"
@@ -4117,9 +4120,11 @@ def enrich_alert(a: dict, every: int) -> dict:
     level = a["final_level"] if a.get("final_level") is not None else minutes // every
     a["minutes_outside"] = minutes
     a["escalation_level"] = level
-    a["needs_attention"] = not a.get("resolved_at") and (
-        not a.get("acknowledged_at") or (a.get("acknowledged_level") or 0) < level
-    )
+    # Acknowledge ends this outing. Minutes keep growing while they stay
+    # outside, including when the last ping is hours old, but that must not
+    # put the Overview card back. A new alert is only inserted after this one
+    # is resolved (they return, check out, or the shift auto-closes).
+    a["needs_attention"] = not a.get("resolved_at") and not a.get("acknowledged_at")
     return a
 
 @api_router.get("/admin/settings/geofence")

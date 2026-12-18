@@ -45,7 +45,7 @@ function EscalationSetting() {
     try {
       const r = await api.put("/admin/settings/geofence", { escalate_minutes: Number(mins) });
       setSaved(r.data.escalate_minutes);
-      toast.success(`Repeat alert every ${r.data.escalate_minutes} min while outside`);
+      toast.success(`Unacknowledged alerts repeat every ${r.data.escalate_minutes} min while outside`);
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not save"); }
   };
 
@@ -55,7 +55,7 @@ function EscalationSetting() {
         <BellRinging size={18} weight="bold" className="text-danger mt-0.5"/>
         <div>
           <div className="text-sm font-medium">Repeat the alert while someone stays outside</div>
-          <div className="text-xs text-muted-foreground">Alert sounds again every {saved ?? "…"} minutes until they return or check out.</div>
+          <div className="text-xs text-muted-foreground">Until someone acknowledges it, the alert sounds again every {saved ?? "…"} minutes while they stay outside.</div>
         </div>
       </div>
       <div className="flex items-center gap-2">

@@ -92,17 +92,18 @@ class TestEscalation:
         assert stored["acknowledged_level"] == 2 and stored["acknowledged_by"]
         _, a = find_active(ADMIN, aid)
         assert a["needs_attention"] is False
-        # backdate to 95 min -> level 3 -> re-alert
+        # Same outing, later escalation bucket. The card stays dismissed.
         db.geofence_alerts.update_one({"alert_id": aid}, {"$set": {"created_at": iso_ago(95)}})
         _, a = find_active(ADMIN, aid)
-        assert a["escalation_level"] == 3 and a["needs_attention"] is True
-        # ack again at level 3
+        assert a["escalation_level"] == 3 and a["needs_attention"] is False
+        assert a["acknowledged_at"]
+        # ack again is idempotent and still records the level reached
         requests.post(f"{BASE_URL}/api/admin/geofence-alerts/{aid}/ack", headers=ADMIN)
         _, a = find_active(ADMIN, aid)
         assert a["needs_attention"] is False
         assert db.geofence_alerts.find_one({"alert_id": aid})["acknowledged_level"] == 3
 
-    def test_level0_ack_then_level1_realerts(self):
+    def test_level0_ack_stays_dismissed_when_level_grows(self):
         aid = make_alert(ago=10)
         _, a = find_active(ADMIN, aid)
         assert a["escalation_level"] == 0 and a["needs_attention"] is True
@@ -111,7 +112,36 @@ class TestEscalation:
         assert a["needs_attention"] is False
         db.geofence_alerts.update_one({"alert_id": aid}, {"$set": {"created_at": iso_ago(31)}})
         _, a = find_active(ADMIN, aid)
+        assert a["escalation_level"] == 1 and a["needs_attention"] is False
+        assert a["alert_id"] == aid
+
+    def test_unacked_alert_still_needs_attention_as_level_grows(self):
+        aid = make_alert(ago=10)
+        db.geofence_alerts.update_one({"alert_id": aid}, {"$set": {"created_at": iso_ago(31)}})
+        _, a = find_active(ADMIN, aid)
         assert a["escalation_level"] == 1 and a["needs_attention"] is True
+
+    def test_ack_survives_refetch_with_stale_last_seen(self):
+        """The Overview card in the report: 225 min outside, last ping hours ago."""
+        aid = make_alert(ago=225, last_seen_at=iso_ago(200))
+        _, a = find_active(ADMIN, aid)
+        assert a["escalation_level"] == 7 and a["needs_attention"] is True
+        assert a["minutes_outside"] >= 225
+        r = requests.post(f"{BASE_URL}/api/admin/geofence-alerts/{aid}/ack", headers=ADMIN)
+        assert r.status_code == 200
+        # Close and reopen is a fresh GET. Time has moved on; the same alert id stays hidden.
+        db.geofence_alerts.update_one({"alert_id": aid}, {"$set": {"created_at": iso_ago(260), "last_seen_at": iso_ago(200)}})
+        payload, again = find_active(ADMIN, aid)
+        assert again["alert_id"] == aid
+        assert again["needs_attention"] is False
+        assert again["escalation_level"] >= 8
+        assert again["acknowledged_by"] == "Test Admin"
+        assert all(x["alert_id"] != aid or x["needs_attention"] is False for x in payload["active"])
+
+    def test_legacy_ack_without_level_stays_dismissed(self):
+        aid = make_alert(ago=225, acknowledged_at=iso_ago(180), acknowledged_by="Test Admin")
+        _, a = find_active(ADMIN, aid)
+        assert a["escalation_level"] >= 7 and a["needs_attention"] is False
 
     def test_setting_change_affects_level(self):
         aid = make_alert(ago=50)

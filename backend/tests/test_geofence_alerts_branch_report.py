@@ -2,6 +2,8 @@
 import csv
 import io
 import uuid
+from datetime import datetime, timezone, timedelta
+
 import pytest
 import requests
 
@@ -137,6 +139,44 @@ class TestZoneAlerts:
             assert any(x["alert_id"] == fake for x in adm_list)
         finally:
             mongo_db.geofence_alerts.delete_one({"alert_id": fake})
+
+    # Ack sticks for this outing: a later outside ping and a fresh GET do not
+    # bring the card back. Returning and leaving again does.
+    def test_ack_persists_across_refetch_and_later_ping(self, admin, emp, mongo_db):
+        rec = ensure_on_duty(emp, mongo_db)
+        assert ping(emp, INSIDE).status_code == 200
+        assert ping(emp, OUTSIDE).status_code == 200
+        mine, _ = active_for(admin)
+        assert len(mine) == 1 and mine[0]["needs_attention"] is True
+        aid = mine[0]["alert_id"]
+        assert admin.post(f"{BASE_URL}/api/admin/geofence-alerts/{aid}/ack").status_code == 200
+        old = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+        mongo_db.geofence_alerts.update_one(
+            {"alert_id": aid}, {"$set": {"created_at": old, "last_seen_at": old}}
+        )
+        mine, _ = active_for(admin)
+        assert len([a for a in mine if a["record_id"] == rec["record_id"]]) == 1
+        again = next(a for a in mine if a["alert_id"] == aid)
+        assert again["needs_attention"] is False and again["escalation_level"] >= 5
+        before = mongo_db.geofence_alerts.find_one({"alert_id": aid})
+        assert ping(emp, OUTSIDE2).status_code == 200
+        doc = mongo_db.geofence_alerts.find_one({"alert_id": aid})
+        assert doc["acknowledged_at"] == before["acknowledged_at"]
+        assert doc.get("pushed_level") == before.get("pushed_level")
+        assert doc["last_seen_at"] > old
+        assert mongo_db.geofence_alerts.count_documents({"record_id": rec["record_id"], "resolved_at": None}) == 1
+        mine, _ = active_for(admin)
+        assert next(a for a in mine if a["alert_id"] == aid)["needs_attention"] is False
+        assert ping(emp, INSIDE).status_code == 200
+        assert all(a["alert_id"] != aid for a in active_for(admin)[0])
+        resolved = mongo_db.geofence_alerts.find_one({"alert_id": aid})
+        assert resolved["resolved_at"] and resolved["acknowledged_at"]
+        assert ping(emp, OUTSIDE).status_code == 200
+        mine, _ = active_for(admin)
+        fresh = [a for a in mine if a["record_id"] == rec["record_id"]]
+        assert len(fresh) == 1 and fresh[0]["alert_id"] != aid
+        assert fresh[0]["needs_attention"] is True and fresh[0]["acknowledged_at"] is None
+        assert ping(emp, INSIDE).status_code == 200
 
     # Checkout resolves open alerts
     def test_checkout_resolves(self, admin, emp, mongo_db):
