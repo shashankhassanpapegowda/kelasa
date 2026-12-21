@@ -1,0 +1,46 @@
+/** Display helpers for attendance anomaly alerts. */
+
+export const ANOMALY_TYPES = ["face_mismatch", "out_of_branch", "shared_device"];
+
+export function anomalyTypeKey(type) {
+  if (type === "face_mismatch") return "anomaly.type.face";
+  if (type === "out_of_branch") return "anomaly.type.branch";
+  if (type === "shared_device") return "anomaly.type.device";
+  return "anomaly.type.other";
+}
+
+export function anomalyStatusKey(status) {
+  return status === "acknowledged" ? "anomaly.status.acked" : "anomaly.status.open";
+}
+
+export function openAnomalies(items) {
+  return (items || []).filter((item) => item && item.status !== "acknowledged");
+}
+
+export function anomalyDetailLine(item) {
+  const details = item?.details || {};
+  if (item?.type === "face_mismatch") {
+    return `${details.count || 0} mismatches · flag at ${details.threshold || 2} on the same day`;
+  }
+  if (item?.type === "out_of_branch") {
+    const branch = details.branch_name || item.site || "branch";
+    return `${details.distance_m ?? "—"} m outside ${branch}`;
+  }
+  if (item?.type === "shared_device") {
+    const names = (details.employees || []).map((row) => row.name).filter(Boolean);
+    return names.length ? names.join(", ") : `${details.employee_count || 0} employees`;
+  }
+  return item?.summary || "";
+}
+
+export function filterAnomalies(items, { type = "", status = "", branch = "", from = "", to = "" } = {}) {
+  return (items || []).filter((item) => {
+    if (type && item.type !== type) return false;
+    if (status && item.status !== status) return false;
+    if (branch && item.site !== branch && item.details?.branch_name !== branch
+        && !(item.details?.sites || []).includes(branch)) return false;
+    if (from && item.date && item.date < from) return false;
+    if (to && item.date && item.date > to) return false;
+    return true;
+  });
+}

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiErrorMessage } from "@/lib/api";
+import { getDeviceId } from "@/lib/deviceId.mjs";
 import { isNetworkError, listPunches, newPunchId, PUNCH_PATH, removePunch, savePunch } from "@/lib/offlineQueue";
 
 const OfflinePunchContext = createContext(null);
@@ -17,6 +18,8 @@ function punchBody(item, offline) {
     body.client_timestamp = item.client_timestamp;
     body.offline_sync = true;
   }
+  const deviceId = item.device_id || getDeviceId();
+  if (deviceId) body.device_id = deviceId;
   return body;
 }
 
@@ -93,6 +96,7 @@ export function OfflinePunchProvider({ children }) {
   const submitPunch = useCallback(async ({ type, lat, lng, accuracy, image_b64 }) => {
     const client_punch_id = newPunchId();
     const client_timestamp = new Date().toISOString();
+    const device_id = getDeviceId();
     const queued = {
       client_punch_id,
       client_timestamp,
@@ -101,10 +105,11 @@ export function OfflinePunchProvider({ children }) {
       lng,
       accuracy,
       image_b64,
+      device_id,
       queued_at: new Date().toISOString(),
       error: null,
     };
-    const onlineBody = punchBody({ lat, lng, accuracy, image_b64, client_punch_id }, false);
+    const onlineBody = punchBody({ lat, lng, accuracy, image_b64, client_punch_id, device_id }, false);
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       await savePunch(queued);
       await refresh();

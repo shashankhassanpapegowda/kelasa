@@ -33,6 +33,8 @@ import export_job
 import face_engine
 import punch_photos
 import selfie_retention
+import anomalies
+import audit_log
 from fastapi.responses import FileResponse
 from attendance_calc import shift_minutes, compute_session, session_cap, day_status, DEFAULT_WEEKLY_OFF
 from work_timing import (
@@ -139,6 +141,8 @@ class CheckRequest(BaseModel):
     client_punch_id: Optional[str] = None
     client_timestamp: Optional[str] = None
     offline_sync: bool = False
+    # Stable phone/browser id from localStorage. Older clients omit it.
+    device_id: Optional[str] = None
 
 class RegularizationIn(BaseModel):
     date: str
@@ -164,6 +168,7 @@ class BreakRequest(BaseModel):
     client_punch_id: Optional[str] = None
     client_timestamp: Optional[str] = None
     offline_sync: bool = False
+    device_id: Optional[str] = None
 
 VISIT_PURPOSES = ("school_visit", "client_meeting", "document_delivery", "bank_errand", "other")
 VISIT_PURPOSE_LABELS = {
@@ -804,7 +809,10 @@ async def ensure_manages_other(actor: dict, target_user_id: str):
             raise HTTPException(status_code=403, detail="Only an admin can manage another admin")
     await ensure_in_scope(actor, target_user_id)
 
-async def log_activity(actor: dict, action: str, target_name: str = "", details: str = ""):
+async def log_activity(actor: dict, action: str, target_name: str = "", details: str = "",
+                       *, entity_type: str = "", entity_id: str = "",
+                       target_user_id: str = "", changes: Optional[dict] = None):
+    created_at = now_utc().isoformat()
     await db.activity_log.insert_one({
         "log_id": f"log_{uuid.uuid4().hex[:12]}",
         "actor_id": actor["user_id"],
@@ -813,8 +821,26 @@ async def log_activity(actor: dict, action: str, target_name: str = "", details:
         "action": action,
         "target_name": target_name,
         "details": details,
-        "created_at": now_utc().isoformat(),
+        "created_at": created_at,
     })
+    if audit_log.should_audit(actor, action):
+        entry = audit_log.build_entry(
+            actor, action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            target_user_id=target_user_id,
+            target_user_name=target_name,
+            summary=(details or f"{action.replace('_', ' ')} {target_name}").strip(),
+            changes=changes if changes is not None else ({"details": details} if details else {}),
+            timestamp=created_at,
+        )
+        await db.audit_log.insert_one(entry)
+
+
+async def note_punch_anomalies(user: dict, record_id: str):
+    record = await db.attendance.find_one({"record_id": record_id}, {"_id": 0})
+    if record:
+        await anomalies.evaluate_record(db, user, record)
 
 def scrub_object(path: str):
     try:
@@ -1191,6 +1217,16 @@ async def ensure_indexes():
     await db.document_requirements.create_index("key", unique=True)
     await db.announcement_reads.create_index([("announcement_id", 1), ("user_id", 1)], unique=True)
     await db.announcement_reads.create_index("user_id")
+    await db.anomaly_alerts.create_index("alert_id", unique=True)
+    await db.anomaly_alerts.create_index("incident_key", unique=True)
+    await db.anomaly_alerts.create_index([("status", 1), ("date", -1)])
+    await db.anomaly_alerts.create_index("user_id")
+    await db.audit_log.create_index("audit_id", unique=True)
+    await db.audit_log.create_index([("timestamp", -1)])
+    await db.audit_log.create_index("actor_id")
+    await db.audit_log.create_index("action")
+    await db.attendance.create_index("check_in_device_id")
+    await db.attendance.create_index("check_out_device_id")
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
@@ -1302,7 +1338,9 @@ async def record_timing_change(actor: dict, target: dict, action: str, summary: 
         "summary": summary,
         "created_at": now_utc().isoformat(),
     })
-    await log_activity(actor, action, target.get("name") or target["user_id"], summary)
+    await log_activity(actor, action, target.get("name") or target["user_id"], summary,
+                       entity_type="work_timing", entity_id=target["user_id"],
+                       target_user_id=target["user_id"], changes={"summary": summary})
 
 async def save_week(actor: dict, target: dict, grace: int, week: dict, action: str, summary: str):
     await db.work_schedules.update_one(
@@ -1716,6 +1754,9 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         "late_by_minutes": late_by,
         **offline_fields(offline, punched, synced_at),
     }
+    device_id = anomalies.normalize_device_id(payload.device_id)
+    if device_id:
+        doc["check_in_device_id"] = device_id
     if punch_id:
         doc["check_in_client_punch_id"] = punch_id
     try:
@@ -1745,6 +1786,7 @@ async def check_in(payload: CheckRequest, user: dict = Depends(get_current_user)
         result["client_timestamp"] = check_in_iso
         await note_offline_punch(user, "checkin", punched, synced_at)
     await save_punch_receipt(user, punch_id, "checkin", result)
+    await note_punch_anomalies(user, record_id)
     return result
 
 @api_router.post("/attendance/checkout")
@@ -1806,6 +1848,9 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
     }
     if punch_id:
         updates["check_out_client_punch_id"] = punch_id
+    device_id = anomalies.normalize_device_id(payload.device_id)
+    if device_id:
+        updates["check_out_device_id"] = device_id
     if offline:
         updates["offline_synced"] = True
         updates["check_out_offline_synced"] = True
@@ -1839,6 +1884,7 @@ async def check_out(payload: CheckRequest, user: dict = Depends(get_current_user
         result["client_timestamp"] = punched.isoformat()
         await note_offline_punch(user, "checkout", punched, synced_at)
     await save_punch_receipt(user, punch_id, "checkout", result)
+    await note_punch_anomalies(user, active["record_id"])
     return result
 
 # ---------- Breaks ----------
@@ -1923,6 +1969,9 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         "end_accuracy": None,
         "end_photo_path": None,
     }
+    device_id = anomalies.normalize_device_id(payload.device_id)
+    if device_id:
+        brk["start_device_id"] = device_id
     if punch_id:
         brk["start_client_punch_id"] = punch_id
     if offline:
@@ -1948,6 +1997,7 @@ async def break_start(payload: BreakRequest, user: dict = Depends(get_current_us
         result["client_timestamp"] = punched.isoformat()
         await note_offline_punch(user, "break_start", punched, synced_at)
     await save_punch_receipt(user, punch_id, "break_start", result)
+    await note_punch_anomalies(user, active["record_id"])
     return result
 
 @api_router.post("/attendance/break/end")
@@ -1999,6 +2049,9 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
     breaks[last]["duration_minutes"] = mins
     if punch_id:
         breaks[last]["end_client_punch_id"] = punch_id
+    device_id = anomalies.normalize_device_id(payload.device_id)
+    if device_id:
+        breaks[last]["end_device_id"] = device_id
     if offline:
         breaks[last]["end_offline_synced"] = True
         breaks[last]["end_client_timestamp"] = punched.isoformat()
@@ -2031,6 +2084,7 @@ async def break_end(payload: BreakRequest, user: dict = Depends(get_current_user
         result["client_timestamp"] = punched.isoformat()
         await note_offline_punch(user, "break_end", punched, synced_at)
     await save_punch_receipt(user, punch_id, "break_end", result)
+    await note_punch_anomalies(user, active["record_id"])
     return result
 
 @api_router.get("/attendance/geofence")
@@ -2423,7 +2477,9 @@ async def admin_set_role(user_id: str, payload: RoleUpdate, user: dict = Depends
     res = await db.users.update_one({"user_id": user_id}, {"$set": {"role": payload.role}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="User not found")
-    await log_activity(user, "role_changed", (target or {}).get("name", user_id), f"→ {payload.role}")
+    await log_activity(user, "role_changed", (target or {}).get("name", user_id), f"→ {payload.role}",
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"role": {"after": payload.role}})
     return {"ok": True}
 
 @api_router.patch("/admin/employees/{user_id}/shift")
@@ -2464,7 +2520,9 @@ async def admin_set_shift(user_id: str, payload: ShiftUpdate, user: dict = Depen
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="User not found")
     emp = await db.users.find_one({"user_id": user_id}, {"_id": 0, "face_descriptor": 0, "password_hash": 0})
-    await log_activity(user, "shift_updated", (emp or {}).get("name", user_id), ", ".join(f"{k}={v}" for k, v in updates.items()))
+    await log_activity(user, "shift_updated", (emp or {}).get("name", user_id), ", ".join(f"{k}={v}" for k, v in updates.items()),
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={k: {"after": v} for k, v in updates.items()})
     return {"ok": True, "employee": emp}
 
 @api_router.get("/me/work-timing")
@@ -2677,7 +2735,9 @@ async def admin_reset_face(user_id: str, user: dict = Depends(require_manager)):
     await db.face_profiles.delete_one({"user_id": user_id})
     if emp.get("face_photo_path"):
         await asyncio.to_thread(scrub_object, emp["face_photo_path"])
-    await log_activity(user, "face_reset", emp.get("name") or user_id)
+    await log_activity(user, "face_reset", emp.get("name") or user_id,
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"face_enrolled": {"before": True, "after": False}})
     return {"ok": True}
 
 def break_photo_fields(breaks) -> list:
@@ -3019,7 +3079,10 @@ async def admin_create_employee(payload: EmployeeCreate, user: dict = Depends(re
     await db.employee_profiles.insert_one({
         "user_id": user_id, "updated_at": now_utc().isoformat(), **payroll,
     })
-    await log_activity(user, "employee_added", doc["name"], f"{email} · PF, ESI and bank account saved with the employee")
+    await log_activity(user, "employee_added", doc["name"], f"{email} · PF, ESI and bank account saved with the employee",
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"email": email, "role": role, "site": doc.get("site"), "department": doc.get("department"),
+                                "password": "[redacted]" if payload.password else None})
     return {"ok": True, "employee": {k: v for k, v in doc.items() if k not in ("_id", "face_descriptor", "password_hash")}}
 
 @api_router.patch("/admin/employees/{user_id}/password")
@@ -3034,7 +3097,10 @@ async def admin_set_password(user_id: str, payload: SetEmployeePassword, user: d
         "password_set_at": now_utc().isoformat(),
     }})
     await db.user_sessions.delete_many({"user_id": user_id})
-    await log_activity(user, "password_set", emp.get("name", user_id), "temporary password issued")
+    await log_activity(user, "password_set", emp.get("name", user_id), "temporary password issued",
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"password": {"before": "[redacted]", "after": "[redacted]"},
+                                "must_change_password": {"after": True}})
     return {"ok": True}
 
 @api_router.delete("/admin/employees/{user_id}")
@@ -3053,7 +3119,9 @@ async def admin_delete_employee(user_id: str, user: dict = Depends(require_manag
     await db.user_sessions.delete_many({"user_id": user_id})
     await db.push_subscriptions.delete_many({"user_id": user_id})
     await db.users.update_many({"manager_id": user_id}, {"$set": {"manager_id": None}})
-    await log_activity(user, "employee_removed", emp.get("name", user_id))
+    await log_activity(user, "employee_removed", emp.get("name", user_id),
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"status": {"before": "active", "after": "removed"}, "role": emp.get("role")})
     return {"ok": True}
 
 @api_router.patch("/admin/employees/{user_id}/assignment")
@@ -3081,7 +3149,9 @@ async def admin_set_assignment(user_id: str, payload: AssignmentUpdate, user: di
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Employee not found")
     emp = await db.users.find_one({"user_id": user_id}, {"_id": 0, "face_descriptor": 0, "password_hash": 0})
-    await log_activity(user, "employee_assigned", emp.get("name", user_id), ", ".join(f"{k}={v}" for k, v in updates.items()))
+    await log_activity(user, "employee_assigned", emp.get("name", user_id), ", ".join(f"{k}={v}" for k, v in updates.items()),
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={k: {"after": v} for k, v in updates.items()})
     return {"ok": True, "employee": emp}
 
 @api_router.patch("/admin/employees/{user_id}/field_staff")
@@ -3091,7 +3161,9 @@ async def admin_set_field_staff(user_id: str, payload: FieldStaffUpdate, user: d
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     await db.users.update_one({"user_id": user_id}, {"$set": {"field_staff": payload.field_staff}})
-    await log_activity(user, "field_staff_changed", emp.get("name", user_id), "can punch anywhere" if payload.field_staff else "branch area only")
+    await log_activity(user, "field_staff_changed", emp.get("name", user_id), "can punch anywhere" if payload.field_staff else "branch area only",
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"field_staff": {"after": payload.field_staff}})
     return {"ok": True}
 
 @api_router.patch("/admin/employees/{user_id}/scope")
@@ -3104,7 +3176,9 @@ async def admin_set_scope(user_id: str, payload: ScopeUpdate, user: dict = Depen
         "managed_sites": payload.managed_sites,
     }})
     await log_activity(user, "scope_updated", emp.get("name", user_id),
-                       f"departments={payload.managed_departments}, sites={payload.managed_sites}")
+                       f"departments={payload.managed_departments}, sites={payload.managed_sites}",
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={"managed_departments": payload.managed_departments, "managed_sites": payload.managed_sites})
     return {"ok": True}
 
 # ---------- Leave ----------
@@ -3459,7 +3533,10 @@ async def admin_decide_leave(leave_id: str, payload: LeaveDecision, user: dict =
         "decided_at": now_utc().isoformat(),
     }})
     await log_activity(user, f"leave_{payload.status}", req.get("user_name", req["user_id"]),
-                       f"{req['type_name']} {req['start_date']}→{req['end_date']} ({req['days']}d)")
+                       f"{req['type_name']} {req['start_date']}→{req['end_date']} ({req['days']}d)",
+                       entity_type="leave", entity_id=leave_id, target_user_id=req["user_id"],
+                       changes={"status": {"before": "pending", "after": payload.status},
+                                "note": (payload.note or "").strip()})
     spawn_user_push(req["user_id"], leave_push_payload(req, payload.status, (payload.note or "").strip(), user.get("name")))
     return {"ok": True}
 
@@ -4203,6 +4280,151 @@ async def admin_ack_geofence_alert(alert_id: str, user: dict = Depends(require_m
     }})
     return {"ok": True}
 
+# ---------- Anomaly alerts (anti-proxy) ----------
+def anomaly_scope_filter(ids):
+    if ids is None:
+        return {}
+    id_list = list(ids)
+    return {"$or": [{"user_id": {"$in": id_list}}, {"involved_user_ids": {"$in": id_list}}]}
+
+
+async def ensure_anomaly_scope(actor: dict, alert: dict):
+    ids = await scoped_user_ids(actor)
+    if ids is None:
+        return
+    involved = set(alert.get("involved_user_ids") or [])
+    if alert.get("user_id"):
+        involved.add(alert["user_id"])
+    if not (involved & set(ids)):
+        raise HTTPException(status_code=403, detail="This employee is not in your team")
+
+
+@api_router.get("/admin/anomalies")
+async def admin_anomalies(
+    user: dict = Depends(require_manager),
+    anomaly_type: Optional[str] = Query(None, alias="type"),
+    status: Optional[str] = None,
+    branch: Optional[str] = None,
+    from_date: Optional[str] = Query(None, alias="from"),
+    to_date: Optional[str] = Query(None, alias="to"),
+):
+    await anomalies.scan_recent(db)
+    filt: dict = {**anomaly_scope_filter(await scoped_user_ids(user))}
+    if anomaly_type:
+        if anomaly_type not in anomalies.ANOMALY_TYPES:
+            raise HTTPException(status_code=400, detail="Unknown anomaly type")
+        filt["type"] = anomaly_type
+    if status in ("open", "acknowledged"):
+        filt["status"] = status
+    if branch:
+        filt["$and"] = filt.get("$and", []) + [{"$or": [{"site": branch}, {"details.branch_name": branch}, {"details.sites": branch}]}]
+    if from_date or to_date:
+        rng = {}
+        if from_date:
+            rng["$gte"] = from_date
+        if to_date:
+            rng["$lte"] = to_date
+        filt["date"] = rng
+    docs = await db.anomaly_alerts.find(filt, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    items = [anomalies.public_alert(d) for d in docs]
+    open_count = sum(1 for item in items if item["status"] == "open")
+    return {
+        "items": items,
+        "open_count": open_count,
+        "rules": {
+            "face_mismatch_threshold": anomalies.FACE_MISMATCH_THRESHOLD,
+            "face_mismatch_window": "same_day",
+            "out_of_branch_meters": anomalies.OUT_OF_BRANCH_METERS,
+            "shared_device_window": "same_day",
+        },
+    }
+
+
+@api_router.get("/admin/anomalies/summary")
+async def admin_anomalies_summary(user: dict = Depends(require_manager)):
+    await anomalies.scan_recent(db)
+    filt = {"status": "open", **anomaly_scope_filter(await scoped_user_ids(user))}
+    docs = await db.anomaly_alerts.find(filt, {"_id": 0, "type": 1}).to_list(1000)
+    by_type = {kind: 0 for kind in anomalies.ANOMALY_TYPES}
+    for doc in docs:
+        if doc.get("type") in by_type:
+            by_type[doc["type"]] += 1
+    return {"open_count": len(docs), "by_type": by_type}
+
+
+@api_router.post("/admin/anomalies/{alert_id}/ack")
+async def admin_ack_anomaly(alert_id: str, user: dict = Depends(require_manager)):
+    alert = await db.anomaly_alerts.find_one({"alert_id": alert_id}, {"_id": 0})
+    if not alert:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+    await ensure_anomaly_scope(user, alert)
+    if alert.get("acknowledged_at") or alert.get("status") == "acknowledged":
+        return {"ok": True, "alert": anomalies.public_alert(alert)}
+    now = now_utc().isoformat()
+    await db.anomaly_alerts.update_one({"alert_id": alert_id, "status": {"$ne": "acknowledged"}}, {"$set": {
+        "status": "acknowledged",
+        "acknowledged_at": now,
+        "acknowledged_by": user["user_id"],
+        "acknowledged_by_name": user.get("name"),
+        "updated_at": now,
+    }})
+    saved = await db.anomaly_alerts.find_one({"alert_id": alert_id}, {"_id": 0})
+    await log_activity(
+        user, "anomaly_acknowledged", alert.get("user_name") or alert.get("user_id") or alert_id,
+        alert.get("summary") or alert.get("type") or "",
+        entity_type="anomaly", entity_id=alert_id, target_user_id=alert.get("user_id") or "",
+        changes={"status": {"before": "open", "after": "acknowledged"}, "type": alert.get("type")},
+    )
+    return {"ok": True, "alert": anomalies.public_alert(saved or alert)}
+
+
+# ---------- Admin audit log (append-only, admin only) ----------
+@api_router.get("/admin/audit-log")
+async def admin_audit_log(
+    user: dict = Depends(require_admin),
+    category: Optional[str] = None,
+    actor: Optional[str] = None,
+    q: Optional[str] = None,
+    from_date: Optional[str] = Query(None, alias="from"),
+    to_date: Optional[str] = Query(None, alias="to"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=5, le=100),
+):
+    filt: dict = {}
+    if category:
+        filt["category"] = category
+    if actor:
+        rx = {"$regex": re.escape(actor), "$options": "i"}
+        filt["$or"] = [{"actor_name": rx}, {"actor_id": actor}]
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        filt.setdefault("$and", []).append({"$or": [
+            {"actor_name": rx}, {"target_user_name": rx}, {"summary": rx}, {"action": rx}, {"entity_id": rx},
+        ]})
+    if from_date or to_date:
+        rng = {}
+        tz = ZoneInfo(user.get("timezone") or DEFAULT_TZ)
+        if from_date:
+            rng["$gte"] = datetime.combine(ddate.fromisoformat(from_date), dtime(0, 0), tz).astimezone(timezone.utc).isoformat()
+        if to_date:
+            rng["$lt"] = datetime.combine(ddate.fromisoformat(to_date) + timedelta(days=1), dtime(0, 0), tz).astimezone(timezone.utc).isoformat()
+        filt["timestamp"] = rng
+    total = await db.audit_log.count_documents(filt)
+    docs = await db.audit_log.find(filt, {"_id": 0}).sort("timestamp", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    actors = sorted({
+        row.get("actor_name") for row in await db.audit_log.find({}, {"_id": 0, "actor_name": 1}).to_list(2000)
+        if row.get("actor_name")
+    })
+    return {
+        "entries": [audit_log.public_entry(d) for d in docs],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "categories": [{"id": key, "label": label} for key, label in audit_log.CATEGORY_LABELS.items()],
+        "actors": actors,
+    }
+
+
 # ---------- Branch punch report ----------
 async def build_punch_log(from_date: str, to_date: str, user_ids=None) -> List[dict]:
     uf = user_filter(user_ids)
@@ -4542,7 +4764,9 @@ async def admin_update_employee_profile(user_id: str, payload: ProfileUpdate, us
         raise HTTPException(status_code=404, detail="Employee not found")
     updates = clean_profile(payload, user_local_today(user))
     await save_profile_fields(user_id, updates)
-    await log_activity(user, "profile_updated", emp.get("name", user_id), ", ".join(updates))
+    await log_activity(user, "profile_updated", emp.get("name", user_id), ", ".join(updates),
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={k: {"after": v} for k, v in updates.items()})
     return await load_profile(user_id)
 
 @api_router.get("/admin/bank-requests")
@@ -4898,7 +5122,9 @@ async def create_document_requirement(payload: DocumentRequirementIn, user: dict
         "updated_at": now_utc().isoformat(),
     }
     await db.document_requirements.insert_one(dict(doc))
-    await log_activity(user, "document_requirement_created", name, ", ".join(branches) or "all branches")
+    await log_activity(user, "document_requirement_created", name, ", ".join(branches) or "all branches",
+                       entity_type="document_requirement", entity_id=doc["requirement_id"],
+                       changes={"name": name, "roles": roles, "branches": branches})
     return {"ok": True, "requirement": public_requirement(doc)}
 
 @api_router.patch("/admin/document-requirements/{requirement_id}")
@@ -4921,7 +5147,10 @@ async def update_document_requirement(requirement_id: str, payload: DocumentRequ
         updates["branches"] = branches
     await db.document_requirements.update_one({"requirement_id": requirement_id}, {"$set": updates})
     saved = {**current, **updates}
-    await log_activity(user, "document_requirement_updated", saved.get("name") or requirement_id, "")
+    await log_activity(user, "document_requirement_updated", saved.get("name") or requirement_id, "",
+                       entity_type="document_requirement", entity_id=requirement_id,
+                       changes={"before": {k: current.get(k) for k in ("name", "roles", "branches")},
+                                "after": {k: saved.get(k) for k in ("name", "roles", "branches")}})
     return {"ok": True, "requirement": public_requirement(saved)}
 
 @api_router.delete("/admin/document-requirements/{requirement_id}")
@@ -4930,7 +5159,9 @@ async def delete_document_requirement(requirement_id: str, user: dict = Depends(
     if not current:
         raise HTTPException(status_code=404, detail="Document not found")
     await db.document_requirements.delete_one({"requirement_id": requirement_id})
-    await log_activity(user, "document_requirement_deleted", current.get("name") or requirement_id, current.get("key") or "")
+    await log_activity(user, "document_requirement_deleted", current.get("name") or requirement_id, current.get("key") or "",
+                       entity_type="document_requirement", entity_id=requirement_id,
+                       changes={"name": current.get("name"), "key": current.get("key")})
     return {"ok": True}
 
 def _this_year_occurrence(d: ddate, year: int) -> ddate:
@@ -6003,7 +6234,11 @@ async def decide_regularization(request_id: str, payload: RegularizationDecision
     if payload.decision == "approved":
         await apply_regularization(reg, emp, user)
     await log_activity(user, f"regularization_{payload.decision}", emp.get("name") or reg["user_id"],
-                       f"{reg['date']} {reg['check_in']}-{reg['check_out']}" + (f" · {note}" if note else ""))
+                       f"{reg['date']} {reg['check_in']}-{reg['check_out']}" + (f" · {note}" if note else ""),
+                       entity_type="attendance", entity_id=request_id, target_user_id=reg["user_id"],
+                       changes={"status": {"before": "pending", "after": payload.decision},
+                                "date": reg["date"], "check_in": reg["check_in"], "check_out": reg["check_out"],
+                                "note": note or None})
     nice = ddate.fromisoformat(reg["date"]).strftime("%d %b")
     _track(asyncio.create_task(push_to_user(reg["user_id"], {
         "title": f"Correction {payload.decision} for {nice}",
