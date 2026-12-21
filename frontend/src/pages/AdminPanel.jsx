@@ -20,11 +20,14 @@ import PayrollTab from "@/components/admin/PayrollTab";
 import TimingsTab from "@/components/admin/TimingsTab";
 import ChatsTab from "@/components/admin/ChatsTab";
 import DocumentsTab from "@/components/admin/DocumentsTab";
+import AnomaliesTab from "@/components/admin/AnomaliesTab";
+import AuditLogTab from "@/components/admin/AuditLogTab";
 import { visibleAdminNav } from "@/lib/adminNav.mjs";
+import { useI18n } from "@/lib/i18n";
 import {
   Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings,
   ClockCounterClockwise, MapPinArea, BellRinging, Camera, PencilSimpleLine, GearSix,
-  CurrencyInr, Clock, ChatsCircle, IdentificationCard, CaretLeft, CaretRight,
+  CurrencyInr, Clock, ChatsCircle, IdentificationCard, CaretLeft, CaretRight, ShieldWarning,
 } from "@phosphor-icons/react";
 
 const ICONS = {
@@ -38,6 +41,8 @@ const ICONS = {
   documents: IdentificationCard,
   chats: ChatsCircle,
   alerts: BellRinging,
+  anomalies: ShieldWarning,
+  audit: ClockCounterClockwise,
   corrections: PencilSimpleLine,
   selfies: Camera,
   branches: MapPinArea,
@@ -57,18 +62,21 @@ const SECTION_ICONS = {
   settings: GearSix,
 };
 
-function badgeFor(id, pendingLeave, pendingFix) {
+function badgeFor(id, pendingLeave, pendingFix, openAnomalies) {
   if (id === "corrections" && pendingFix > 0) return { count: pendingFix, testid: "corrections-pending-badge" };
   if (id === "leave" && pendingLeave > 0) return { count: pendingLeave, testid: "leave-pending-badge" };
+  if (id === "anomalies" && openAnomalies > 0) return { count: openAnomalies, testid: "anomalies-open-badge" };
   return null;
 }
 
 export default function AdminPanel() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const isAdmin = user?.role === "admin";
   const [tab, setTab] = useState(() => window.location.hash.replace("#", "") || "overview");
   const [pendingLeave, setPendingLeave] = useState(0);
   const [pendingFix, setPendingFix] = useState(0);
+  const [openAnomalies, setOpenAnomalies] = useState(0);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("kelasa-admin-nav") === "collapsed"; } catch { return false; }
   });
@@ -80,6 +88,9 @@ export default function AdminPanel() {
       .catch(() => {});
     api.get("/admin/regularizations?status=pending")
       .then(r => setPendingFix((r.data.items || []).length))
+      .catch(() => {});
+    api.get("/admin/anomalies/summary")
+      .then(r => setOpenAnomalies(r.data.open_count || 0))
       .catch(() => {});
   };
 
@@ -122,13 +133,14 @@ export default function AdminPanel() {
   const itemButton = (item, compact) => {
     const Icon = ICONS[item.id] || Gauge;
     const current = tab === item.id;
-    const badge = badgeFor(item.id, pendingLeave, pendingFix);
+    const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
+    const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.label;
     return (
-      <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={item.label}
+      <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={label}
         aria-current={current ? "page" : undefined}
         className={`relative flex items-center gap-2 rounded-none text-left transition-colors min-h-11 ${compact ? "justify-center px-2" : "px-3"} ${current ? "bg-foreground text-background" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
         <Icon size={16} weight="bold" className="shrink-0"/>
-        {!compact && <span className="text-sm truncate">{item.label}</span>}
+        {!compact && <span className="text-sm truncate">{label}</span>}
         {badge && !compact && (
           <span className="ml-auto bg-danger text-white text-xs font-mono px-1.5 py-0.5" data-testid={badge.testid}>{badge.count}</span>
         )}
@@ -166,10 +178,10 @@ export default function AdminPanel() {
                   {isAdmin ? "Employee Management Console" : "Team Console"}
                 </div>
                 <h1 className="page-title">
-                  {active?.label || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
+                  {(active?.id === "anomalies" ? t("nav.anomalies") : active?.id === "audit" ? t("nav.audit") : active?.label) || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
                 </h1>
                 {active && (
-                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.label}</p>
+                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.id === "anomalies" ? t("nav.anomalies") : active.id === "audit" ? t("nav.audit") : active.label}</p>
                 )}
                 {!isAdmin && (
                   <p className="text-xs text-muted-foreground mt-2 max-w-md">
@@ -193,11 +205,13 @@ export default function AdminPanel() {
               {tab === "chats" && isAdmin && <ChatsTab/>}
               {tab === "branches" && isAdmin && <BranchesTab/>}
               {tab === "alerts" && <AlertsTab/>}
+              {tab === "anomalies" && <AnomaliesTab onAcked={refreshPending}/>}
               {tab === "corrections" && <CorrectionsTab currentUserId={user?.user_id} onChange={refreshPending}/>}
               {tab === "selfies" && <SelfiesTab/>}
               {tab === "settings" && isAdmin && <SettingsTab/>}
               {tab === "org" && isAdmin && <OrgTab/>}
               {tab === "activity" && isAdmin && <ActivityTab/>}
+              {tab === "audit" && isAdmin && <AuditLogTab/>}
               {tab === "payroll" && isAdmin && <PayrollTab/>}
             </div>
           </div>
@@ -216,13 +230,14 @@ export default function AdminPanel() {
                 {section.items.map(item => {
                   const Icon = ICONS[item.id] || Gauge;
                   const current = tab === item.id;
-                  const badge = badgeFor(item.id, pendingLeave, pendingFix);
+                  const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
+                  const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.label;
                   return (
                     <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`mobile-tab-${item.id}`}
                       aria-current={current ? "page" : undefined}
                       className={`flex items-center gap-2 min-h-11 px-3 py-2 text-sm border border-border ${current ? "bg-foreground text-background border-foreground" : "bg-background"}`}>
                       <Icon size={16} weight="bold"/>
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">{label}</span>
                       {badge && <span className="ml-auto bg-danger text-white text-xs font-mono px-1.5 py-0.5">{badge.count}</span>}
                     </button>
                   );
@@ -237,7 +252,7 @@ export default function AdminPanel() {
         {sections.map(section => {
           const Icon = SECTION_ICONS[section.id] || Gauge;
           const current = active?.section.id === section.id;
-          const pending = section.items.some(item => badgeFor(item.id, pendingLeave, pendingFix));
+          const pending = section.items.some(item => badgeFor(item.id, pendingLeave, pendingFix, openAnomalies));
           return (
             <button key={section.id} type="button" data-testid={`admin-mobile-${section.id}`}
               onClick={() => {

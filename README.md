@@ -6,6 +6,8 @@ It is an installable PWA (React) on a FastAPI + MongoDB backend, self-hosted at 
 ## What it does
 
 - Check-in / check-out and breaks, each with a selfie and GPS; live map and route trails for managers.
+- Anomaly alerts for admins and sub-admins: 2+ face mismatches on the same day, punches more than 150 m outside the assigned branch, and the same device punching for two employees on the same day. Acknowledged alerts stay closed.
+- Admin-only append-only audit log of attendance, leave, timing, user-management, and anomaly-acknowledgement writes. Passwords and secrets are never stored.
 - Roles: `admin` (all branches), `sub_admin` (their own branch/team), `employee`.
 - Leave: one paid leave day per employee per month, no carry-forward, anything beyond it is loss of pay (LOP). Optional per-branch Saturday/Monday/holiday "sandwich" LOP rule.
 - Attendance corrections (an employee or sub-admin requests a missed or wrong punch; a sub-admin or admin approves), holidays, announcements (company-wide or by branch), "Absent today" list on the dashboard.

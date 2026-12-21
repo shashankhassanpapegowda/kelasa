@@ -10,11 +10,14 @@ import { fmtTime, fmtDuration, fmtAcc, accClass, today } from "@/lib/format";
 import AbsentToday from "@/components/AbsentToday";
 import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import MorningDigest from "@/components/admin/MorningDigest";
-import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass, MapPin } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
+import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass, MapPin, ShieldWarning } from "@phosphor-icons/react";
 
 export default function OverviewTab() {
+  const { t } = useI18n();
   const [stats, setStats] = useState(null);
   const [insights, setInsights] = useState(null);
+  const [anomalies, setAnomalies] = useState(null);
   const [date, setDate] = useState(today());
   const [attendance, setAttendance] = useState([]);
   const [photoModal, setPhotoModal] = useState(null);
@@ -22,6 +25,7 @@ export default function OverviewTab() {
   useEffect(() => {
     api.get("/admin/stats").then(r => setStats(r.data)).catch(() => toast.error("Failed to load stats"));
     api.get("/admin/insights").then(r => setInsights(r.data)).catch(() => toast.error("Failed to load the branch summary"));
+    api.get("/admin/anomalies/summary").then(r => setAnomalies(r.data)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -46,6 +50,20 @@ export default function OverviewTab() {
       </div>
 
       <div className="mt-6"><AbsentToday heading="Absent today"/></div>
+
+      <a href="#anomalies" className="mt-6 border border-border bg-card p-4 flex items-start justify-between gap-3 flex-wrap hover:bg-secondary" data-testid="overview-anomalies">
+        <div className="flex items-start gap-3 min-w-0">
+          <ShieldWarning size={18} weight="bold" className="text-danger mt-0.5 shrink-0"/>
+          <div className="min-w-0">
+            <div className="label-overline">{t("anomaly.overview")}</div>
+            <p className="text-xs text-muted-foreground mt-1 break-words">{t("anomaly.overviewHelp")}</p>
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="stat-value" data-testid="overview-anomalies-count">{anomalies?.open_count ?? "—"}</div>
+          <div className="text-[10px] uppercase tracking-[0.14em] text-primary mt-1">{t("anomaly.openView")}</div>
+        </div>
+      </a>
 
       <div className="mt-6 border border-border bg-card" data-testid="branch-today">
         <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
