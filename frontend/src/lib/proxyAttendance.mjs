@@ -3,14 +3,27 @@
 export const PROXY_REASONS = ["forgot_phone", "no_smartphone", "other"];
 export const PROXY_WINDOW_DAYS = 7;
 
-export function localToday(now = new Date()) {
-  return now.toLocaleDateString("en-CA");
+export const DEFAULT_TZ = "Asia/Kolkata";
+
+export function localToday(now = new Date(), timeZone = DEFAULT_TZ) {
+  return now.toLocaleDateString("en-CA", { timeZone });
 }
 
 export function shiftDate(iso, days) {
   const date = new Date(`${iso}T00:00:00`);
   date.setDate(date.getDate() + days);
   return date.toLocaleDateString("en-CA");
+}
+
+export function hmInZone(value = new Date(), timeZone = DEFAULT_TZ) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  const hour = parts.find((part) => part.type === "hour")?.value || "00";
+  const minute = parts.find((part) => part.type === "minute")?.value || "00";
+  return `${hour}:${minute}`;
 }
 
 export function minMarkDate(today, windowDays = PROXY_WINDOW_DAYS) {
@@ -47,8 +60,8 @@ export function defaultAction(status, date, today) {
   return "check_in";
 }
 
-export function nowHm(now = new Date()) {
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+export function nowHm(now = new Date(), timeZone = DEFAULT_TZ) {
+  return hmInZone(now, timeZone);
 }
 
 export function reasonKey(reason) {

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { fmtTime } from "@/lib/format";
 import ProxyBadge from "@/components/ProxyBadge";
 import {
-  PROXY_REASONS, dateAllowed, defaultAction, filterStaff, localToday, minMarkDate, nowHm, reasonKey,
+  PROXY_REASONS, dateAllowed, defaultAction, filterStaff, hmInZone, localToday, minMarkDate, nowHm, reasonKey,
 } from "@/lib/proxyAttendance.mjs";
 import { MagnifyingGlass, SignIn, SignOut } from "@phosphor-icons/react";
 
@@ -17,7 +18,9 @@ const STATUS_CLASS = {
 
 export default function MarkAttendanceTab() {
   const { t } = useI18n();
-  const today = localToday();
+  const { user } = useAuth();
+  const tz = user?.timezone || "Asia/Kolkata";
+  const today = localToday(new Date(), tz);
   const [date, setDate] = useState(today);
   const [staff, setStaff] = useState([]);
   const [bounds, setBounds] = useState({ today, min_date: minMarkDate(today) });
@@ -56,9 +59,9 @@ export default function MarkAttendanceTab() {
     setSelected(row);
     const next = defaultAction(row.status, date, bounds.today);
     setAction(next);
-    const live = date === bounds.today ? nowHm() : "09:00";
-    setCheckIn(row.check_in ? new Date(row.check_in).toTimeString().slice(0, 5) : live);
-    setCheckOut(date === bounds.today ? nowHm() : "18:00");
+    const live = date === bounds.today ? nowHm(new Date(), tz) : "09:00";
+    setCheckIn(row.check_in ? hmInZone(row.check_in, tz) : live);
+    setCheckOut(date === bounds.today ? nowHm(new Date(), tz) : "18:00");
     setReason("forgot_phone");
     setNote("");
   };

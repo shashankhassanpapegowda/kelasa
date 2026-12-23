@@ -92,7 +92,7 @@ export default function TeamTab({ isAdmin, currentUserId }) {
         {loading && <div className="loading-bar"/>}
         <div className="divide-y divide-border max-h-[640px] overflow-y-auto" data-testid="employees-list">
           {filtered.map(emp => (
-            <div key={emp.user_id} className="p-4 flex flex-col sm:flex-row sm:items-start gap-3 hover:bg-secondary/40" data-testid={`emp-row-${emp.user_id}`}>
+            <div key={emp.user_id} className="p-4 flex flex-col xl:flex-row xl:items-start gap-3 hover:bg-secondary/40" data-testid={`emp-row-${emp.user_id}`}>
               <div className="flex items-start gap-3 flex-1 min-w-0">
                 <AuthPhoto path={emp.avatar_path || emp.face_photo_path} className="w-10 h-10 rounded-full object-cover border border-border"
                   fallback={emp.picture
@@ -125,9 +125,9 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                 </div>
               </div>
               </div>
-              <div className="text-left sm:text-right shrink-0 pl-[52px] sm:pl-0">
+              <div className="text-left xl:text-right min-w-0 w-full xl:w-auto xl:max-w-xl pl-[52px] xl:pl-0">
                 <div className="font-mono text-sm">{fmtDuration(emp.today_minutes)}</div>
-                <div className="flex items-center gap-2 mt-1 sm:justify-end flex-wrap">
+                <div className="flex items-center gap-2 mt-1 xl:justify-end flex-wrap">
                   <button onClick={() => setViewing(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`profile-emp-${emp.user_id}`}>
                     <IdentificationCard size={11} weight="bold"/> PROFILE
                   </button>
@@ -147,36 +147,6 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                       <Key size={10} weight="bold"/> {emp.has_password ? "RESET PASSWORD" : "SET PASSWORD"}
                     </button>
                   )}
-                  {isAdmin && emp.role === "employee" && (
-                    <button
-                      onClick={() => act(
-                        () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
-                          can_mark_proxy_attendance: !emp.can_mark_proxy_attendance,
-                          proxy_attendance_all_branches: false,
-                        }),
-                        emp.can_mark_proxy_attendance ? t("proxy.revoked") : t("proxy.granted"),
-                      )}
-                      className="text-[10px] label-overline hover:text-primary"
-                      data-testid={`toggle-proxy-${emp.user_id}`}
-                    >
-                      {emp.can_mark_proxy_attendance ? t("proxy.revoke") : t("proxy.grant")}
-                    </button>
-                  )}
-                  {isAdmin && emp.role === "employee" && emp.can_mark_proxy_attendance && (
-                    <button
-                      onClick={() => act(
-                        () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
-                          can_mark_proxy_attendance: true,
-                          proxy_attendance_all_branches: !emp.proxy_attendance_all_branches,
-                        }),
-                        emp.proxy_attendance_all_branches ? t("proxy.branchOnlySaved") : t("proxy.allBranchesSaved"),
-                      )}
-                      className="text-[10px] label-overline hover:text-primary"
-                      data-testid={`toggle-proxy-scope-${emp.user_id}`}
-                    >
-                      {emp.proxy_attendance_all_branches ? t("proxy.limitBranch") : t("proxy.allowAllBranches")}
-                    </button>
-                  )}
                   {isAdmin && (
                     <button onClick={() => act(() => api.patch(`/admin/employees/${emp.user_id}/tracking_mode`, { tracking_mode: emp.tracking_mode === "always_on" ? "duty_only" : "always_on" }), "Tracking mode updated")}
                       title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."
@@ -184,13 +154,45 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                       {emp.tracking_mode === "always_on" ? "→ DUTY ONLY" : "→ 24/7"}
                     </button>
                   )}
-                  {emp.user_id !== currentUserId && (
+                  {(emp.user_id !== currentUserId || (isAdmin && emp.role === "employee")) && (
                     <details className="relative" data-testid={`more-emp-${emp.user_id}`}>
                       <summary className="list-none cursor-pointer text-[10px] label-overline hover:text-foreground">MORE ▾</summary>
-                      <div className="absolute right-0 mt-1 z-20 bg-card border border-border shadow-lg min-w-[160px]">
-                        <button onClick={() => removeEmployee(emp)} className="w-full text-left px-3 py-2 text-xs text-danger hover:bg-danger/10 inline-flex items-center gap-1.5" data-testid={`delete-emp-${emp.user_id}`}>
-                          <Trash size={12} weight="bold"/> Remove employee
-                        </button>
+                      <div className="mt-1 z-20 bg-card border border-border shadow-lg w-full xl:absolute xl:right-0 xl:mt-1 xl:min-w-[200px] xl:w-56">
+                        {isAdmin && emp.role === "employee" && (
+                          <button
+                            onClick={() => act(
+                              () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
+                                can_mark_proxy_attendance: !emp.can_mark_proxy_attendance,
+                                proxy_attendance_all_branches: false,
+                              }),
+                              emp.can_mark_proxy_attendance ? t("proxy.revoked") : t("proxy.granted"),
+                            )}
+                            className="w-full text-left px-3 py-2 text-xs hover:bg-secondary whitespace-normal"
+                            data-testid={`toggle-proxy-${emp.user_id}`}
+                          >
+                            {emp.can_mark_proxy_attendance ? t("proxy.revoke") : t("proxy.grant")}
+                          </button>
+                        )}
+                        {isAdmin && emp.role === "employee" && emp.can_mark_proxy_attendance && (
+                          <button
+                            onClick={() => act(
+                              () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
+                                can_mark_proxy_attendance: true,
+                                proxy_attendance_all_branches: !emp.proxy_attendance_all_branches,
+                              }),
+                              emp.proxy_attendance_all_branches ? t("proxy.branchOnlySaved") : t("proxy.allBranchesSaved"),
+                            )}
+                            className="w-full text-left px-3 py-2 text-xs hover:bg-secondary whitespace-normal"
+                            data-testid={`toggle-proxy-scope-${emp.user_id}`}
+                          >
+                            {emp.proxy_attendance_all_branches ? t("proxy.limitBranch") : t("proxy.allowAllBranches")}
+                          </button>
+                        )}
+                        {emp.user_id !== currentUserId && (
+                          <button onClick={() => removeEmployee(emp)} className="w-full text-left px-3 py-2 text-xs text-danger hover:bg-danger/10 inline-flex items-center gap-1.5" data-testid={`delete-emp-${emp.user_id}`}>
+                            <Trash size={12} weight="bold"/> Remove employee
+                          </button>
+                        )}
                       </div>
                     </details>
                   )}
@@ -248,7 +250,7 @@ export default function TeamTab({ isAdmin, currentUserId }) {
 }
 
 const Tag = ({ children, className = "" }) => (
-  <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 ${className}`}>{children}</span>
+  <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 max-w-full break-words ${className}`}>{children}</span>
 );
 
 const Field = ({ label, children }) => (

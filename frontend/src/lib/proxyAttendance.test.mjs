@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canOpenMarkAttendance, dateAllowed, defaultAction, filterStaff, minMarkDate,
+  canOpenMarkAttendance, dateAllowed, defaultAction, filterStaff, hmInZone, minMarkDate,
   proxyBadgeText, sessionStatus,
 } from "./proxyAttendance.mjs";
 
@@ -42,6 +42,10 @@ test("builds the marked-by badge and session status", () => {
     proxyBadgeText({ proxy_marked: true, marked_by_name: "Meera", proxy_reason: "no_smartphone" }, t),
     "Marked by Meera · No smartphone",
   );
+});
+
+test("formats punch times in India time rather than the browser zone", () => {
+  assert.equal(hmInZone("2026-12-23T03:35:00+00:00", "Asia/Kolkata"), "09:05");
 });
 
 test("only managers and delegated staff can open mark attendance", () => {
