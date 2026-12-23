@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import AuthPhoto from "@/components/AuthPhoto";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { SignOut, Gauge, MapTrifold, ChartBar, AirplaneTilt, Lock, UserCircle, HandHeart, CalendarDots, CurrencyInr, Users } from "@phosphor-icons/react";
+import { SignOut, Gauge, MapTrifold, ChartBar, AirplaneTilt, Lock, UserCircle, HandHeart, CalendarDots, CurrencyInr, Users, ClipboardText } from "@phosphor-icons/react";
 import LanguageToggle from "@/components/LanguageToggle";
 import OfflineBanner from "@/components/OfflineBanner";
 import { useI18n } from "@/lib/i18n";
@@ -60,6 +60,9 @@ export default function AppHeader() {
             </>
           )}
           <NavLink to="/dashboard" current={loc.pathname === "/dashboard"} icon={<MapTrifold size={16} weight="bold"/>} label={t("nav.myDay")} testid="nav-my-day"/>
+          {user?.role === "employee" && user?.can_mark_proxy_attendance && (
+            <NavLink to="/mark-attendance" current={loc.pathname === "/mark-attendance"} icon={<ClipboardText size={16} weight="bold"/>} label={t("nav.markAttendance")} testid="nav-mark-attendance"/>
+          )}
           <NavLink to="/calendar" current={loc.pathname === "/calendar"} icon={<CalendarDots size={16} weight="bold"/>} label={t("nav.calendar")} testid="nav-calendar"/>
           <NavLink to="/leave" current={loc.pathname === "/leave"} icon={<AirplaneTilt size={16} weight="bold"/>} label={t("nav.leave")} testid="nav-leave"/>
           <NavLink to="/directory" current={loc.pathname === "/directory"} icon={<Users size={16} weight="bold"/>} label={t("nav.people")} testid="nav-people"/>

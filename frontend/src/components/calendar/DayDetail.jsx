@@ -9,6 +9,7 @@ import { faceProof } from "@/lib/punchPhoto.mjs";
 import { Camera, Coffee, SignIn, SignOut, Warning, PencilSimple, X } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 import { VisitList } from "@/components/VisitLog";
+import ProxyBadge from "@/components/ProxyBadge";
 
 const hhmm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 
@@ -79,6 +80,7 @@ const Session = ({ s }) => {
       {(s.early_by_minutes || 0) > 0 && <span className="text-[#B45309]">{t("day.early", { mins: s.early_by_minutes })}</span>}
       {(s.total_break_minutes || 0) > 0 && <span className="inline-flex items-center gap-1"><Coffee size={12}/> {t("day.break", { mins: s.total_break_minutes })}{s.over_break ? ` ${t("day.overBreak")}` : ""}</span>}
       {s.regularized && <span className="text-[#1D4ED8]">{t("day.corrected")}</span>}
+      <ProxyBadge record={s}/>
       {(s.offline_synced || s.check_out_offline_synced) && <span className="text-[#5B21B6]">{t("day.offline")}</span>}
       {s.auto_closed && !s.regularized && <span className="text-[#A16207] inline-flex items-center gap-1"><Warning size={12} weight="fill"/> {t("day.missed")}</span>}
     </div>

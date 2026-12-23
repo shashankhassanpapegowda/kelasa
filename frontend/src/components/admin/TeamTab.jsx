@@ -7,10 +7,12 @@ import EmployeeProfileModal from "@/components/admin/EmployeeProfileModal";
 import RemoveEmployeeDialog from "@/components/admin/RemoveEmployeeDialog";
 import { fmtDuration } from "@/lib/format";
 import { UserPlus, PencilSimple, Trash, X, MagnifyingGlass, Clock as ClockIcon, Buildings, Key, IdentificationCard } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const ROLE_LABEL = { admin: "ADMIN", sub_admin: "SUB-ADMIN", employee: "EMPLOYEE" };
 
 export default function TeamTab({ isAdmin, currentUserId }) {
+  const { t } = useI18n();
   const [employees, setEmployees] = useState([]);
   const [org, setOrg] = useState({ departments: [], sites: [], managers: [] });
   const [q, setQ] = useState("");
@@ -103,6 +105,7 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                   {emp.on_break && <Tag className="bg-yellow-400 text-black">ON BREAK</Tag>}
                   {emp.role !== "employee" && <Tag className="border border-border">{ROLE_LABEL[emp.role]}</Tag>}
                   {emp.field_staff && <Tag className="bg-primary/15 text-primary">FIELD STAFF</Tag>}
+                  {emp.can_mark_proxy_attendance && <Tag className="bg-[#E0E7FF] text-[#3730A3]">{t("proxy.staffTag")}</Tag>}
                   {emp.tracking_mode === "always_on" && <span title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."><Tag className="bg-primary text-white">24/7</Tag></span>}
                   {emp.pending_invite && <Tag className="bg-secondary text-foreground">INVITE PENDING</Tag>}
                   {!emp.has_password && <Tag className="bg-danger/15 text-danger">NO PASSWORD</Tag>}
@@ -142,6 +145,36 @@ export default function TeamTab({ isAdmin, currentUserId }) {
                   {(isAdmin || emp.user_id !== currentUserId) && (
                     <button onClick={() => setPasswordFor(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`set-password-${emp.user_id}`}>
                       <Key size={10} weight="bold"/> {emp.has_password ? "RESET PASSWORD" : "SET PASSWORD"}
+                    </button>
+                  )}
+                  {isAdmin && emp.role === "employee" && (
+                    <button
+                      onClick={() => act(
+                        () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
+                          can_mark_proxy_attendance: !emp.can_mark_proxy_attendance,
+                          proxy_attendance_all_branches: false,
+                        }),
+                        emp.can_mark_proxy_attendance ? t("proxy.revoked") : t("proxy.granted"),
+                      )}
+                      className="text-[10px] label-overline hover:text-primary"
+                      data-testid={`toggle-proxy-${emp.user_id}`}
+                    >
+                      {emp.can_mark_proxy_attendance ? t("proxy.revoke") : t("proxy.grant")}
+                    </button>
+                  )}
+                  {isAdmin && emp.role === "employee" && emp.can_mark_proxy_attendance && (
+                    <button
+                      onClick={() => act(
+                        () => api.patch(`/admin/employees/${emp.user_id}/proxy-attendance`, {
+                          can_mark_proxy_attendance: true,
+                          proxy_attendance_all_branches: !emp.proxy_attendance_all_branches,
+                        }),
+                        emp.proxy_attendance_all_branches ? t("proxy.branchOnlySaved") : t("proxy.allBranchesSaved"),
+                      )}
+                      className="text-[10px] label-overline hover:text-primary"
+                      data-testid={`toggle-proxy-scope-${emp.user_id}`}
+                    >
+                      {emp.proxy_attendance_all_branches ? t("proxy.limitBranch") : t("proxy.allowAllBranches")}
                     </button>
                   )}
                   {isAdmin && (

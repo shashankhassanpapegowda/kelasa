@@ -35,6 +35,7 @@ import punch_photos
 import selfie_retention
 import anomalies
 import audit_log
+import proxy_attendance
 from fastapi.responses import FileResponse
 from attendance_calc import shift_minutes, compute_session, session_cap, day_status, DEFAULT_WEEKLY_OFF
 from work_timing import (
@@ -153,6 +154,19 @@ class RegularizationIn(BaseModel):
 class RegularizationDecision(BaseModel):
     decision: Literal["approved", "rejected"]
     note: Optional[str] = None
+
+class ProxyAttendanceIn(BaseModel):
+    user_id: str
+    date: Optional[str] = None
+    action: Literal["check_in", "check_out", "both"]
+    check_in: Optional[str] = None
+    check_out: Optional[str] = None
+    reason: Literal["forgot_phone", "no_smartphone", "other"]
+    note: Optional[str] = None
+
+class ProxyAttendancePermission(BaseModel):
+    can_mark_proxy_attendance: bool
+    proxy_attendance_all_branches: bool = False
 
 class LocationPing(BaseModel):
     lat: float
@@ -773,6 +787,11 @@ async def require_admin(user: dict = Depends(get_current_user)) -> dict:
 async def require_manager(user: dict = Depends(get_current_user)) -> dict:
     if user.get("role") not in ("admin", "sub_admin"):
         raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+async def require_proxy_marker(user: dict = Depends(get_current_user)) -> dict:
+    if not proxy_attendance.actor_can_use_proxy(user):
+        raise HTTPException(status_code=403, detail="You cannot mark attendance for someone else")
     return user
 
 async def scoped_user_ids(actor: dict):
@@ -1612,6 +1631,8 @@ def publish_user(user: dict) -> dict:
     user.update(face_client_fields(user))
     user.pop("face_descriptor", None)
     user.pop("password_hash", None)
+    user.setdefault("can_mark_proxy_attendance", False)
+    user.setdefault("proxy_attendance_all_branches", False)
     return user
 
 
@@ -2458,6 +2479,8 @@ async def admin_employees(user: dict = Depends(require_manager)):
         u.setdefault("department", None)
         u.setdefault("site", None)
         u.setdefault("field_staff", False)
+        u.setdefault("can_mark_proxy_attendance", False)
+        u.setdefault("proxy_attendance_all_branches", False)
         u.setdefault("manager_id", None)
         u.setdefault("designation", None)
         u.setdefault("phone", None)
@@ -3061,6 +3084,8 @@ async def admin_create_employee(payload: EmployeeCreate, user: dict = Depends(re
         "break_max_minutes": payload.break_max_minutes if payload.break_max_minutes is not None else 60,
         "timezone": DEFAULT_TZ,
         "tracking_mode": "duty_only",
+        "can_mark_proxy_attendance": False,
+        "proxy_attendance_all_branches": False,
         "department": payload.department or None,
         "site": payload.site or None,
         "manager_id": payload.manager_id or (None if user.get("role") == "admin" else user["user_id"]),
@@ -3165,6 +3190,35 @@ async def admin_set_field_staff(user_id: str, payload: FieldStaffUpdate, user: d
                        entity_type="user", entity_id=user_id, target_user_id=user_id,
                        changes={"field_staff": {"after": payload.field_staff}})
     return {"ok": True}
+
+@api_router.patch("/admin/employees/{user_id}/proxy-attendance")
+async def admin_set_proxy_attendance(user_id: str, payload: ProxyAttendancePermission, user: dict = Depends(require_admin)):
+    emp = await db.users.find_one({"user_id": user_id}, {"_id": 0, "name": 1, "role": 1,
+                                                         "can_mark_proxy_attendance": 1, "proxy_attendance_all_branches": 1})
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if emp.get("role") != "employee":
+        raise HTTPException(status_code=400, detail="Only regular staff can be given this permission")
+    allowed = bool(payload.can_mark_proxy_attendance)
+    all_branches = bool(payload.proxy_attendance_all_branches) if allowed else False
+    before = {
+        "can_mark_proxy_attendance": bool(emp.get("can_mark_proxy_attendance")),
+        "proxy_attendance_all_branches": bool(emp.get("proxy_attendance_all_branches")),
+    }
+    after = {"can_mark_proxy_attendance": allowed, "proxy_attendance_all_branches": all_branches}
+    await db.users.update_one({"user_id": user_id}, {"$set": after})
+    detail = "can mark attendance for colleagues" if allowed else "cannot mark attendance for colleagues"
+    if allowed and all_branches:
+        detail += " in every branch"
+    elif allowed:
+        detail += " in their branch"
+    await log_activity(user, "proxy_attendance_permission", emp.get("name") or user_id, detail,
+                       entity_type="user", entity_id=user_id, target_user_id=user_id,
+                       changes={
+                           "can_mark_proxy_attendance": {"before": before["can_mark_proxy_attendance"], "after": allowed},
+                           "proxy_attendance_all_branches": {"before": before["proxy_attendance_all_branches"], "after": all_branches},
+                       })
+    return {"ok": True, **after}
 
 @api_router.patch("/admin/employees/{user_id}/scope")
 async def admin_set_scope(user_id: str, payload: ScopeUpdate, user: dict = Depends(require_admin)):
@@ -5931,7 +5985,13 @@ SESSION_KEYS = ("record_id", "check_in", "check_out", "net_work_minutes", "durat
                 "check_in_lat", "check_in_lng", "check_in_accuracy",
                 "check_out_lat", "check_out_lng", "check_out_accuracy",
                 "offline_synced", "synced_at", "client_timestamp",
-                "check_out_offline_synced", "check_out_synced_at", "check_out_client_timestamp")
+                "check_out_offline_synced", "check_out_synced_at", "check_out_client_timestamp",
+                "proxy_marked", "marked_by_id", "marked_by_name", "marked_by_role",
+                "proxy_reason", "proxy_note", "proxy_marked_at",
+                "check_in_proxy", "check_out_proxy",
+                "check_in_marked_by_id", "check_in_marked_by_name",
+                "check_out_marked_by_id", "check_out_marked_by_name",
+                "check_in_proxy_reason", "check_out_proxy_reason")
 
 async def build_calendar(u: dict, month: str) -> dict:
     await auto_close_stale_sessions()
@@ -6113,6 +6173,284 @@ async def my_calendar_csv(request: Request, month: str = Query(..., pattern=r"^\
              _hm(d["net_work_minutes"]), sum((x.get("total_break_minutes") or 0) for x in d["sessions"]),
              d["holiday"] or (d["leave"] or {}).get("leave_type") or "", timing_csv(d.get("timing"))] for d in cal["days"]]
     return csv_response(["Date", "Status", "Sessions", "Work (h:mm)", "Break (min)", "Holiday / Leave", "Timing"], rows, f"my_attendance_{month}.csv")
+
+# ---------- Proxy attendance (forgot phone / no smartphone) ----------
+def _proxy_hhmm(value: Optional[str], *, required: bool, fallback: Optional[str]) -> Optional[str]:
+    try:
+        parsed = proxy_attendance.normalize_hhmm(value)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Use HH:MM times") from None
+    if parsed:
+        return parsed
+    if fallback:
+        return fallback
+    if required:
+        raise HTTPException(status_code=400, detail="Enter the time to mark")
+    return None
+
+def _proxy_marker_fields(actor: dict, reason: str, note: Optional[str], punch: str) -> dict:
+    now = now_utc().isoformat()
+    name = actor.get("name") or actor.get("email") or actor["user_id"]
+    fields = {
+        "proxy_marked": True,
+        "marked_by_id": actor["user_id"],
+        "marked_by_name": name,
+        "marked_by_role": actor.get("role"),
+        "proxy_reason": reason,
+        "proxy_note": (note or "").strip() or None,
+        "proxy_marked_at": now,
+    }
+    if punch in ("check_in", "both"):
+        fields.update({
+            "check_in_proxy": True,
+            "check_in_marked_by_id": actor["user_id"],
+            "check_in_marked_by_name": name,
+            "check_in_proxy_reason": reason,
+        })
+    if punch in ("check_out", "both"):
+        fields.update({
+            "check_out_proxy": True,
+            "check_out_marked_by_id": actor["user_id"],
+            "check_out_marked_by_name": name,
+            "check_out_proxy_reason": reason,
+        })
+    return fields
+
+async def _proxy_targets(actor: dict) -> list[dict]:
+    scoped = await scoped_user_ids(actor) if actor.get("role") == "sub_admin" else None
+    query = {} if actor.get("role") == "admin" else {"role": "employee"}
+    if actor.get("role") == "sub_admin" and scoped is not None:
+        query = {"user_id": {"$in": list(scoped)}}
+    people = await db.users.find(query, {"_id": 0, "face_descriptor": 0, "password_hash": 0}).to_list(5000)
+    return [p for p in people if proxy_attendance.listable_target(actor, p, scoped)]
+
+async def _ensure_proxy_target(actor: dict, target_user_id: str) -> dict:
+    target = await db.users.find_one({"user_id": target_user_id}, {"_id": 0, "face_descriptor": 0, "password_hash": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    scoped = await scoped_user_ids(actor) if actor.get("role") == "sub_admin" else None
+    denied = proxy_attendance.mark_denied_reason(actor, target, scoped)
+    if denied:
+        raise HTTPException(status_code=403, detail=denied)
+    return target
+
+def _latest_session(records: list[dict]) -> Optional[dict]:
+    open_ones = [r for r in records if r.get("check_in") and not r.get("check_out")]
+    if open_ones:
+        return sorted(open_ones, key=lambda r: r.get("check_in") or "")[-1]
+    dated = [r for r in records if r.get("check_in")]
+    if not dated:
+        return None
+    return sorted(dated, key=lambda r: r.get("check_in") or "")[-1]
+
+@api_router.get("/proxy-attendance")
+async def list_proxy_attendance(date: Optional[str] = None, user: dict = Depends(require_proxy_marker)):
+    today = local_today_date(user)
+    day_text = date or today.isoformat()
+    try:
+        day = ddate.fromisoformat(day_text)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date") from None
+    window_error = proxy_attendance.date_window_error(day, today)
+    if window_error:
+        raise HTTPException(status_code=400, detail=window_error)
+    people = await _proxy_targets(user)
+    ids = [p["user_id"] for p in people]
+    records = await db.attendance.find(
+        {"date": day_text, "user_id": {"$in": ids or ["__none__"]}}, {"_id": 0}
+    ).sort("check_in", 1).to_list(5000) if ids else []
+    by_user: dict = {}
+    for rec in records:
+        by_user.setdefault(rec["user_id"], []).append(rec)
+    staff = []
+    for person in sorted(people, key=lambda p: (p.get("name") or p.get("email") or "").lower()):
+        rec = _latest_session(by_user.get(person["user_id"], []))
+        staff.append({
+            "user_id": person["user_id"],
+            "name": person.get("name") or person.get("email"),
+            "email": person.get("email"),
+            "site": person.get("site"),
+            "department": person.get("department"),
+            "role": person.get("role"),
+            "face_enrolled": bool(person.get("face_enrolled")),
+            "status": proxy_attendance.session_status(rec),
+            "record_id": rec.get("record_id") if rec else None,
+            "check_in": rec.get("check_in") if rec else None,
+            "check_out": rec.get("check_out") if rec else None,
+            "late_by_minutes": rec.get("late_by_minutes") if rec else None,
+            **(proxy_attendance.proxy_public_fields(rec) if rec else proxy_attendance.proxy_public_fields({})),
+        })
+    return {
+        "date": day_text,
+        "today": today.isoformat(),
+        "min_date": proxy_attendance.min_mark_date(today).isoformat(),
+        "staff": staff,
+    }
+
+async def _apply_proxy_mark(actor: dict, emp: dict, day_text: str, action: str,
+                            cin_hhmm: Optional[str], cout_hhmm: Optional[str],
+                            reason: str, note: Optional[str]) -> dict:
+    tz = emp.get("timezone") or DEFAULT_TZ
+    day_recs = await db.attendance.find({"user_id": emp["user_id"], "date": day_text}, {"_id": 0}).sort("check_in", 1).to_list(50)
+    rec = _latest_session(day_recs)
+    before = {"check_in": rec.get("check_in") if rec else None, "check_out": rec.get("check_out") if rec else None}
+    day = ddate.fromisoformat(day_text)
+    timing = await timing_for_user(emp, day)
+
+    if action == "check_in":
+        if not cin_hhmm:
+            raise HTTPException(status_code=400, detail="Enter the check-in time")
+        cin = _local_iso(day_text, cin_hhmm, tz)
+        if parse_iso(cin) > now_utc():
+            raise HTTPException(status_code=400, detail="Check-in time can't be in the future")
+        if rec and rec.get("check_out") and parse_iso(cin) >= parse_iso(rec["check_out"]):
+            raise HTTPException(status_code=400, detail="Check-in must be before check-out")
+        late = late_minutes(parse_iso(cin), day, timing, tz) if timing.uses_schedule else compute_late_minutes(cin, emp)
+        fields = {
+            "check_in": cin,
+            "late_by_minutes": late,
+            "status": "off_duty" if rec and rec.get("check_out") else "on_duty",
+            **_proxy_marker_fields(actor, reason, note, "check_in"),
+        }
+        if rec and rec.get("check_out"):
+            calc = compute_session(cin, rec["check_out"], rec.get("total_break_minutes") or 0, emp.get("shift_start"), emp.get("shift_end"))
+            fields.update(calc)
+            if timing.uses_schedule:
+                fields["early_by_minutes"] = early_minutes(parse_iso(rec["check_out"]), day, timing, tz)
+        if rec:
+            keep = {} if rec.get("original_check_in") else {"original_check_in": rec.get("check_in")}
+            await db.attendance.update_one({"record_id": rec["record_id"]}, {"$set": {**fields, **keep}})
+            record_id = rec["record_id"]
+        else:
+            record_id = f"att_{uuid.uuid4().hex[:12]}"
+            await db.attendance.insert_one({
+                "record_id": record_id, "user_id": emp["user_id"], "date": day_text,
+                "check_out": None, "breaks": [], "total_break_minutes": 0, "on_break": False,
+                "check_in_branch": None, **fields,
+            })
+        after_in, after_out = cin, (rec.get("check_out") if rec else None)
+
+    elif action == "check_out":
+        if not rec or not rec.get("check_in"):
+            raise HTTPException(status_code=400, detail="This employee has no check-in to close")
+        if not cout_hhmm:
+            raise HTTPException(status_code=400, detail="Enter the check-out time")
+        cout = _local_iso(day_text, cout_hhmm, tz)
+        if parse_iso(cout) > now_utc():
+            raise HTTPException(status_code=400, detail="Check-out time can't be in the future")
+        if parse_iso(cout) <= parse_iso(rec["check_in"]):
+            raise HTTPException(status_code=400, detail="Check-out must be after check-in")
+        breaks = [dict(b) for b in (rec.get("breaks") or [])]
+        break_minutes = int(rec.get("total_break_minutes") or 0)
+        if rec.get("on_break") and breaks and not breaks[-1].get("end"):
+            started = parse_iso(breaks[-1]["start"])
+            extra = max(0, int((parse_iso(cout) - started).total_seconds() // 60))
+            breaks[-1]["end"] = cout
+            breaks[-1]["duration_minutes"] = extra
+            breaks[-1]["closed_without_selfie"] = True
+            break_minutes += extra
+        calc = compute_session(rec["check_in"], cout, break_minutes, emp.get("shift_start"), emp.get("shift_end"))
+        break_max = int(emp.get("break_max_minutes") if emp.get("break_max_minutes") is not None else 60)
+        fields = {
+            "check_out": cout,
+            "status": "off_duty",
+            "on_break": False,
+            "breaks": breaks,
+            "total_break_minutes": break_minutes,
+            "over_break": break_minutes > break_max,
+            "auto_closed": False,
+            "auto_close_reason": None,
+            **calc,
+            **_proxy_marker_fields(actor, reason, note, "check_out"),
+        }
+        if timing.uses_schedule:
+            fields["early_by_minutes"] = early_minutes(parse_iso(cout), day, timing, tz)
+        keep = {} if rec.get("original_check_out") or not rec.get("check_out") else {"original_check_out": rec.get("check_out")}
+        await db.attendance.update_one({"record_id": rec["record_id"]}, {"$set": {**fields, **keep}})
+        await resolve_alerts({"record_id": rec["record_id"], "resolved_at": None}, cout, "checked out")
+        record_id = rec["record_id"]
+        after_in, after_out = rec["check_in"], cout
+
+    else:
+        if not cin_hhmm or not cout_hhmm:
+            raise HTTPException(status_code=400, detail="Enter both check-in and check-out times")
+        cin, cout = _local_iso(day_text, cin_hhmm, tz), _local_iso(day_text, cout_hhmm, tz)
+        if parse_iso(cout) <= parse_iso(cin):
+            raise HTTPException(status_code=400, detail="Check-out must be after check-in on the same day")
+        if parse_iso(cin) > now_utc() or parse_iso(cout) > now_utc():
+            raise HTTPException(status_code=400, detail="Punch times can't be in the future")
+        late = late_minutes(parse_iso(cin), day, timing, tz) if timing.uses_schedule else compute_late_minutes(cin, emp)
+        breaks = sum(int(r.get("total_break_minutes") or 0) for r in day_recs)
+        calc = compute_session(cin, cout, breaks, emp.get("shift_start"), emp.get("shift_end"))
+        break_max = int(emp.get("break_max_minutes") if emp.get("break_max_minutes") is not None else 60)
+        fields = {
+            "check_in": cin, "check_out": cout, "status": "off_duty", "on_break": False,
+            "auto_closed": False, "auto_close_reason": None, "late_by_minutes": late,
+            "over_break": breaks > break_max, **calc,
+            **_proxy_marker_fields(actor, reason, note, "both"),
+        }
+        if timing.uses_schedule:
+            fields["early_by_minutes"] = early_minutes(parse_iso(cout), day, timing, tz)
+        if rec:
+            keep = {}
+            if not rec.get("original_check_in"):
+                keep["original_check_in"] = rec.get("check_in")
+            if rec.get("check_out") and not rec.get("original_check_out"):
+                keep["original_check_out"] = rec.get("check_out")
+            await db.attendance.update_one({"record_id": rec["record_id"]}, {"$set": {**fields, **keep}})
+            await resolve_alerts({"record_id": rec["record_id"], "resolved_at": None}, cout, "checked out")
+            record_id = rec["record_id"]
+        else:
+            record_id = f"att_{uuid.uuid4().hex[:12]}"
+            await db.attendance.insert_one({
+                "record_id": record_id, "user_id": emp["user_id"], "date": day_text,
+                "breaks": [], "total_break_minutes": 0, "check_in_branch": None, **fields,
+            })
+        after_in, after_out = cin, cout
+
+    saved = await db.attendance.find_one({"record_id": record_id}, {"_id": 0})
+    return {"record": saved, "before": before, "after": {"check_in": after_in, "check_out": after_out}}
+
+@api_router.post("/proxy-attendance")
+async def mark_proxy_attendance(payload: ProxyAttendanceIn, user: dict = Depends(require_proxy_marker)):
+    emp = await _ensure_proxy_target(user, payload.user_id)
+    today = local_today_date(emp)
+    day_text = payload.date or today.isoformat()
+    try:
+        day = ddate.fromisoformat(day_text)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date") from None
+    window_error = proxy_attendance.date_window_error(day, today)
+    if window_error:
+        raise HTTPException(status_code=400, detail=window_error)
+    reason_problem = proxy_attendance.reason_error(payload.reason, payload.note)
+    if reason_problem:
+        raise HTTPException(status_code=400, detail=reason_problem)
+    now_local = user_local_now(emp)
+    live_default = proxy_attendance.default_time_for(day, today, now_local)
+    need_in = payload.action in ("check_in", "both")
+    need_out = payload.action in ("check_out", "both")
+    cin = _proxy_hhmm(payload.check_in, required=need_in, fallback=live_default if need_in else None)
+    cout = _proxy_hhmm(payload.check_out, required=need_out, fallback=live_default if need_out else None)
+    result = await _apply_proxy_mark(user, emp, day_text, payload.action, cin, cout, payload.reason, payload.note)
+    rec = result["record"] or {}
+    label = proxy_attendance.reason_label(payload.reason)
+    note = (payload.note or "").strip()
+    summary = f"{day_text} {payload.action.replace('_', ' ')} · {label}" + (f" · {note}" if note else "")
+    await log_activity(
+        user, "proxy_attendance_marked", emp.get("name") or emp["user_id"], summary,
+        entity_type="attendance", entity_id=rec.get("record_id") or "",
+        target_user_id=emp["user_id"],
+        changes={
+            "date": day_text,
+            "action": payload.action,
+            "reason": payload.reason,
+            "note": note or None,
+            "check_in": {"before": result["before"]["check_in"], "after": result["after"]["check_in"]},
+            "check_out": {"before": result["before"]["check_out"], "after": result["after"]["check_out"]},
+        },
+    )
+    return {"ok": True, "record": rec}
 
 # ---------- Attendance correction (regularization) ----------
 def _local_iso(day: str, hhmm: str, tz_name: str) -> str:

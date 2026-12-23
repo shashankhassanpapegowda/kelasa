@@ -75,10 +75,16 @@ def _reason_of(record: dict, prefix: str) -> tuple[Optional[str], Optional[bool]
     return record.get(f"{prefix}_face_review_reason"), record.get(f"{prefix}_face_verified")
 
 
+def _proxy_punch(record: dict, prefix: str) -> bool:
+    return bool(record.get(f"{prefix}_proxy"))
+
+
 def face_mismatch_events(records: Iterable[dict]) -> list[dict]:
     events = []
     for record in records:
         for prefix, kind in (("check_in", "check_in"), ("check_out", "check_out")):
+            if _proxy_punch(record, prefix):
+                continue
             reason, verified = _reason_of(record, prefix)
             if is_face_mismatch(reason, verified):
                 events.append({
@@ -127,8 +133,12 @@ def is_out_of_branch(branch: Optional[dict], lat, lng, accuracy: Optional[float]
 
 def record_device_ids(record: dict) -> list[str]:
     ids = []
-    for key in ("check_in_device_id", "check_out_device_id"):
-        device_id = normalize_device_id(record.get(key))
+    if not record.get("check_in_proxy"):
+        device_id = normalize_device_id(record.get("check_in_device_id"))
+        if device_id:
+            ids.append(device_id)
+    if not record.get("check_out_proxy"):
+        device_id = normalize_device_id(record.get("check_out_device_id"))
         if device_id:
             ids.append(device_id)
     for brk in record.get("breaks") or []:
@@ -143,7 +153,7 @@ def record_device_ids(record: dict) -> list[str]:
 
 def punch_points(record: dict) -> list[dict]:
     points = []
-    if record.get("check_in_lat") is not None and record.get("check_in_lng") is not None:
+    if not record.get("check_in_proxy") and record.get("check_in_lat") is not None and record.get("check_in_lng") is not None:
         points.append({
             "kind": "check_in",
             "lat": record.get("check_in_lat"),
@@ -152,7 +162,7 @@ def punch_points(record: dict) -> list[dict]:
             "device_id": record.get("check_in_device_id"),
             "at": record.get("check_in"),
         })
-    if record.get("check_out") and record.get("check_out_lat") is not None and record.get("check_out_lng") is not None:
+    if not record.get("check_out_proxy") and record.get("check_out") and record.get("check_out_lat") is not None and record.get("check_out_lng") is not None:
         points.append({
             "kind": "check_out",
             "lat": record.get("check_out_lat"),

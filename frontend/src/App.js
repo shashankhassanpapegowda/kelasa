@@ -14,13 +14,15 @@ import DirectoryPage from "@/pages/DirectoryPage";
 import ChangePassword from "@/pages/ChangePassword";
 import ResetPassword from "@/pages/ResetPassword";
 import SalaryPage from "@/pages/SalaryPage";
+import MarkAttendancePage from "@/pages/MarkAttendancePage";
 import SetupGate from "@/components/RequiredSetup";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { OfflinePunchProvider } from "@/lib/offlinePunch";
 
 const isManager = (user) => user?.role === "admin" || user?.role === "sub_admin";
+const canMarkAttendance = (user) => user?.role === "employee" && !!user?.can_mark_proxy_attendance;
 
-function ProtectedRoute({ children, managerOnly = false, allowPasswordChange = false }) {
+function ProtectedRoute({ children, managerOnly = false, markOnly = false, allowPasswordChange = false }) {
   const { user, loading } = useAuth();
   const { t } = useI18n();
   if (loading) {
@@ -36,6 +38,7 @@ function ProtectedRoute({ children, managerOnly = false, allowPasswordChange = f
   if (!user) return <Navigate to="/" replace/>;
   if (user.must_change_password && !allowPasswordChange) return <Navigate to="/change-password" replace/>;
   if (managerOnly && !isManager(user)) return <Navigate to="/dashboard" replace/>;
+  if (markOnly && !canMarkAttendance(user)) return <Navigate to="/dashboard" replace/>;
   if (allowPasswordChange) return children;
   return <SetupGate>{children}</SetupGate>;
 }
@@ -71,6 +74,7 @@ function AppRouter() {
       <Route path="/directory" element={<ProtectedRoute><DirectoryPage/></ProtectedRoute>}/>
       <Route path="/wishes" element={<ProtectedRoute><WishesPage/></ProtectedRoute>}/>
       <Route path="/salary" element={<ProtectedRoute><SalaryGate/></ProtectedRoute>}/>
+      <Route path="/mark-attendance" element={<ProtectedRoute markOnly><MarkAttendancePage/></ProtectedRoute>}/>
       <Route path="/admin" element={<ProtectedRoute managerOnly><AdminPanel/></ProtectedRoute>}/>
       <Route path="/admin/reports" element={<ProtectedRoute managerOnly><Reports/></ProtectedRoute>}/>
       <Route path="*" element={<Navigate to="/" replace/>}/>
