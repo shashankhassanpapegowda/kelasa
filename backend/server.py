@@ -40,14 +40,14 @@ from attendance_calc import shift_minutes, compute_session, session_cap, day_sta
 from work_timing import (
     DayTiming, cap_shift, early_minutes, late_minutes, manager_may_edit,
     resolve_day, split_editable, summarize_override, summarize_week,
-    validate_grace, validate_override, validate_week,
+    validate_override, validate_week,
 )
 from track_quality import ACCURACY_HARD_DROP_M, clean_track, ingest_decision
 from staff_rules import (
     PAID_LEAVE_CODE, PAID_LEAVE_NAME, announcement_push_user_ids, select_announcements,
     announcement_visible,
     classify_leave_days, correction_window_error, empty_span_message, leave_warning_dates,
-    absent_people_for, project_month_summary,
+    absent_people_for, late_people_for, project_month_summary,
     DIRECTORY_LIMIT, can_see_person, celebration_kinds_on, celebrations_for_viewer,
     directory_card, directory_matches, managed_branch_names, morning_celebration_notices,
     occurrence_in_year, visible_branch_names,
@@ -72,7 +72,6 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 DEFAULT_TZ = "Asia/Kolkata"
-LATE_GRACE_MINUTES = 15
 
 
 # ---------- Object storage (local disk) ----------
@@ -200,7 +199,7 @@ class ShiftUpdate(BaseModel):
     timezone: Optional[str] = None
 
 class WorkTimingIn(BaseModel):
-    grace_minutes: int = 10
+    grace_minutes: Optional[int] = 0
     week: dict
 
 class WorkTimingOverrideIn(BaseModel):
@@ -214,7 +213,7 @@ class WorkTimingCopyIn(BaseModel):
     to_user_ids: List[str]
 
 class WorkTimingApplyIn(BaseModel):
-    grace_minutes: int = 10
+    grace_minutes: Optional[int] = 0
     week: dict
     user_ids: Optional[List[str]] = None
     site: Optional[str] = None
@@ -469,7 +468,7 @@ def to_local(dt_str: str, tz_name: str) -> datetime:
     return dt.astimezone(ZoneInfo(tz_name or DEFAULT_TZ))
 
 def compute_late_minutes(check_in_iso: str, user: dict) -> Optional[int]:
-    """Returns minutes late vs shift_start (after grace). None if no shift configured."""
+    """Minutes late vs shift_start. None if no shift configured. Any check-in after start is late."""
     shift_start_str = user.get("shift_start")
     if not shift_start_str:
         return None
@@ -481,7 +480,7 @@ def compute_late_minutes(check_in_iso: str, user: dict) -> Optional[int]:
     shift_dt = local_in.replace(hour=shift_t.hour, minute=shift_t.minute, second=0, microsecond=0)
     diff = (local_in - shift_dt).total_seconds() / 60.0
     minutes = int(diff)
-    return max(minutes - LATE_GRACE_MINUTES, 0)
+    return max(minutes, 0)
 
 def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     r = 6371000.0
@@ -1347,7 +1346,7 @@ async def save_week(actor: dict, target: dict, grace: int, week: dict, action: s
         {"user_id": target["user_id"]},
         {"$set": {
             "user_id": target["user_id"],
-            "grace_minutes": grace,
+            "grace_minutes": 0,
             "week": week,
             "updated_at": now_utc().isoformat(),
             "updated_by": actor["user_id"],
@@ -1397,7 +1396,6 @@ async def work_timing_view(target: dict) -> dict:
     schedule = None
     if sched and sched.get("week"):
         schedule = {
-            "grace_minutes": int(sched.get("grace_minutes") if sched.get("grace_minutes") is not None else 10),
             "week": sched.get("week") or {},
             "updated_at": sched.get("updated_at"),
             "updated_by": sched.get("updated_by"),
@@ -2539,9 +2537,8 @@ async def admin_get_work_timing(user_id: str, user: dict = Depends(require_manag
 @api_router.put("/admin/employees/{user_id}/work-timing")
 async def admin_put_work_timing(user_id: str, payload: WorkTimingIn, user: dict = Depends(require_manager)):
     target = await ensure_can_edit_timing(user, user_id)
-    grace = _checked(validate_grace, payload.grace_minutes)
     week = _checked(validate_week, payload.week)
-    await save_week(user, target, grace, week, "work_timing_updated", summarize_week(week, grace))
+    await save_week(user, target, 0, week, "work_timing_updated", summarize_week(week))
     return {"ok": True, **await work_timing_view(target)}
 
 @api_router.delete("/admin/employees/{user_id}/work-timing")
@@ -2596,14 +2593,12 @@ async def copy_work_timing(payload: WorkTimingCopyIn, user: dict = Depends(requi
     if not allowed:
         raise HTTPException(status_code=400, detail="Choose other employees to copy this timing to")
     summary = f"copied weekly timing from {source.get('name') or source['user_id']}"
-    grace = int(sched.get("grace_minutes") if sched.get("grace_minutes") is not None else 10)
     for target in allowed:
-        await save_week(user, target, grace, sched["week"], "work_timing_copied", summary)
+        await save_week(user, target, 0, sched["week"], "work_timing_copied", summary)
     return {"ok": True, "updated": len(allowed), "skipped": skipped}
 
 @api_router.post("/admin/work-timings/apply")
 async def apply_work_timing(payload: WorkTimingApplyIn, user: dict = Depends(require_manager)):
-    grace = _checked(validate_grace, payload.grace_minutes)
     week = _checked(validate_week, payload.week)
     allowed, skipped = await timing_targets(user, payload.user_ids, payload.site, payload.department)
     where = []
@@ -2611,9 +2606,9 @@ async def apply_work_timing(payload: WorkTimingApplyIn, user: dict = Depends(req
         where.append(f"branch {(payload.site or '').strip()}")
     if (payload.department or "").strip():
         where.append(f"department {(payload.department or '').strip()}")
-    summary = (("bulk " + ", ".join(where) + ": ") if where else "bulk: ") + summarize_week(week, grace)
+    summary = (("bulk " + ", ".join(where) + ": ") if where else "bulk: ") + summarize_week(week)
     for target in allowed:
-        await save_week(user, target, grace, week, "work_timing_updated", summary)
+        await save_week(user, target, 0, week, "work_timing_updated", summary)
     return {"ok": True, "updated": len(allowed), "skipped": skipped}
 
 @api_router.patch("/admin/employees/{user_id}/tracking_mode")
@@ -5687,7 +5682,7 @@ def morning_digest_message(digest: dict, role: Optional[str]) -> tuple:
     return title, body[:300]
 
 async def _late_minutes_for(user: dict, rec: dict, timing: DayTiming) -> Optional[int]:
-    """Work-timing grace when a schedule is saved; otherwise the existing shift grace."""
+    """Minutes past the saved work-timing start, or the mapped shift start. Grace is 0."""
     if not rec.get("check_in"):
         return None
     day = ddate.fromisoformat(rec.get("date") or user_local_today(user))
@@ -6101,6 +6096,67 @@ async def absent_today(date: Optional[str] = None, user: dict = Depends(get_curr
     branches = [{"branch": name, "people": sorted(rows, key=lambda row: row["name"].lower())}
                 for name, rows in sorted(grouped.items(), key=lambda item: item[0].lower())]
     return {"date": day, "branches": branches}
+
+LATE_TODAY_PUBLIC_KEYS = ("name", "branch", "check_in", "late_minutes", "scheduled_start")
+
+@api_router.get("/late-today")
+async def late_today(user: dict = Depends(get_current_user)):
+    """Staff who checked in after today's start, with how late they are.
+
+    Recalculates from the punch and the scheduled/shift start so stored grace
+    on old timing documents, and late_by_minutes written under the old grace,
+    do not hide a late arrival. Employees see their own branch only.
+    """
+    day = user_local_today(user)
+    day_d = ddate.fromisoformat(day)
+    staff = await db.users.find(
+        {"role": "employee", "pending_invite": {"$ne": True}},
+        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1},
+    ).to_list(5000)
+    by_id = {person["user_id"]: person for person in staff}
+    first: dict = {}
+    if by_id:
+        for rec in await db.attendance.find(
+            {"user_id": {"$in": list(by_id)}, "date": day},
+            {"_id": 0, "user_id": 1, "check_in": 1, "date": 1, "superseded_by": 1},
+        ).to_list(8000):
+            if rec.get("superseded_by") or not rec.get("check_in"):
+                continue
+            prev = first.get(rec["user_id"])
+            if prev is None or rec["check_in"] < prev["check_in"]:
+                first[rec["user_id"]] = rec
+    resolve = await load_resolution(by_id, [day])
+    people = []
+    for uid, rec in first.items():
+        person = by_id[uid]
+        timing = resolve(uid, day_d)
+        minutes = await _late_minutes_for(person, rec, timing)
+        if not minutes:
+            continue
+        start = timing.start if timing.working else person.get("shift_start")
+        people.append({
+            "user_id": uid,
+            "name": person.get("name") or "Staff",
+            "site": person.get("site") or "Unassigned",
+            "branch": person.get("site") or "Unassigned",
+            "check_in": rec["check_in"],
+            "late_minutes": minutes,
+            "scheduled_start": start,
+        })
+    scoped = None
+    if user.get("role") == "sub_admin" and not (user.get("managed_sites") or []):
+        scoped = await scoped_user_ids(user)
+    visible = late_people_for(user, people, scoped)
+    visible.sort(key=lambda row: (-int(row["late_minutes"]), (row.get("name") or "").lower()))
+    public = [{key: row.get(key) for key in LATE_TODAY_PUBLIC_KEYS} for row in visible]
+    grouped: dict = {}
+    for row in public:
+        grouped.setdefault(row["branch"], []).append(row)
+    branches = [
+        {"branch": name, "people": rows}
+        for name, rows in sorted(grouped.items(), key=lambda item: item[0].lower())
+    ]
+    return {"date": day, "people": public, "branches": branches}
 
 @api_router.get("/me/calendar.csv")
 async def my_calendar_csv(request: Request, month: str = Query(..., pattern=r"^\d{4}-\d{2}$"), auth: Optional[str] = Query(None)):

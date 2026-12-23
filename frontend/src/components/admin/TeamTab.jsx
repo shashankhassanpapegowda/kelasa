@@ -443,7 +443,7 @@ function EmployeeEditModal({ emp, org, isAdmin, onClose, onSave }) {
             <span className="text-[11px] text-muted-foreground">When off, they can punch in/out only inside a branch circle.</span>
           </span>
         </label>
-        <p className="text-[10px] text-muted-foreground">Breaks longer than the limit are flagged as over-break. Late detection has a 15-minute grace.</p>
+        <p className="text-[10px] text-muted-foreground">Breaks longer than the limit are flagged as over-break. A check-in after the shift start is late.</p>
         <div className="flex items-center gap-2 pt-1">
           <button onClick={() => {
               if (!a.name.trim()) return toast.error("Name is required");

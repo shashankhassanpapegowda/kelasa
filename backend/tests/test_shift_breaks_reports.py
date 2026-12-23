@@ -50,7 +50,7 @@ def _seed_user(db, user_id, email, role, token, tz="UTC", shift_start=None, shif
 
 @pytest.fixture(scope="module")
 def late_employee(mongo_db):
-    """Employee with UTC timezone & shift_start=00:00 -> any check-in today is way past grace -> late."""
+    """Employee with UTC timezone & shift_start=00:00 -> any check-in after midnight is late."""
     uid = "TEST_user_late01"
     token = "TEST_session_late_001"
     _seed_user(mongo_db, uid, "TEST_late@gtg.local", "employee", token,
@@ -115,9 +115,9 @@ class TestAdminShiftPatch:
 
 # ---------- Late computation ----------
 class TestLateCheckin:
-    def test_checkin_after_grace_is_late(self, late_client, base_url, mongo_db, tiny_jpeg_b64, late_employee):
+    def test_checkin_after_start_is_late(self, late_client, base_url, mongo_db, tiny_jpeg_b64, late_employee):
         mongo_db.attendance.delete_many({"user_id": late_employee["user_id"]})
-        # tz=UTC, shift_start=00:00 => current minute of day > 15 means late
+        # tz=UTC, shift_start=00:00 => any minute after midnight is late
         now = datetime.now(timezone.utc)
         minute_of_day = now.hour * 60 + now.minute
         r = late_client.post(f"{base_url}/api/attendance/checkin", json={
@@ -126,10 +126,10 @@ class TestLateCheckin:
         })
         assert r.status_code == 200, r.text
         body = r.json()
-        if minute_of_day > 15:
+        if minute_of_day > 0:
             assert body["late_by_minutes"] is not None
             assert body["late_by_minutes"] > 0
-            assert body["late_by_minutes"] == minute_of_day - 15 or abs(body["late_by_minutes"] - (minute_of_day - 15)) <= 1
+            assert body["late_by_minutes"] == minute_of_day or abs(body["late_by_minutes"] - minute_of_day) <= 1
         else:
             assert (body["late_by_minutes"] or 0) == 0
 

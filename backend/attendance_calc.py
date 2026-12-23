@@ -4,7 +4,7 @@ from typing import Optional, Iterable
 from zoneinfo import ZoneInfo
 
 MAX_NET_MINUTES = 16 * 60
-LATE_GRACE_MINUTES = 15
+LATE_GRACE_MINUTES = 0
 DEFAULT_WEEKLY_OFF = [6]  # Monday=0 … Sunday=6
 
 
@@ -58,11 +58,11 @@ def compute_session(check_in_iso: str, check_out_iso: str, break_minutes: int,
 
 
 def late_by(minutes_after_shift_start: int) -> int:
-    return max(0, minutes_after_shift_start - LATE_GRACE_MINUTES)
+    return max(0, minutes_after_shift_start)
 
 
 def is_late(late_by_minutes: Optional[int], has_shift: bool) -> bool:
-    """late_by_minutes is stored after the 15-minute grace."""
+    """late_by_minutes is the exact minutes past the scheduled or shift start."""
     return has_shift and (late_by_minutes or 0) > 0
 
 

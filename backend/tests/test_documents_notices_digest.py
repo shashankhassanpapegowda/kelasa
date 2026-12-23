@@ -379,7 +379,7 @@ def test_morning_digest_aggregation_and_scoped_push(api):
     assert body["totals"]["on_leave"] == 1
     assert body["totals"]["not_checked_in"] == 1
     late = {row["user_id"]: row["late_by_minutes"] for row in body["late"]}
-    assert late == {"ada": 20, "noa": 5}
+    assert late == {"ada": 25, "noa": 20}
     assert body["pending"] == {"leave": 1, "corrections": 1, "bank": 1}
 
     sam = api.get("/api/admin/morning-digest", params={"date": DAY.isoformat()}, headers=_headers("tok_sam")).json()
@@ -405,7 +405,7 @@ def test_morning_digest_aggregation_and_scoped_push(api):
         for user_id in item["users"]:
             by_user[user_id] = item["payload"]["body"]
     assert "DocAlpha" in by_user["amy"] and "DocBeta" in by_user["amy"]
-    assert "Ada Alpha 20m" in by_user["amy"]
+    assert "Ada Alpha 25m" in by_user["amy"]
     assert "bank" in by_user["amy"]
     assert "DocAlpha" in by_user["sam"] and "DocBeta" not in by_user["sam"]
     assert "DocBeta" in by_user["sid"] and "DocAlpha" not in by_user["sid"]

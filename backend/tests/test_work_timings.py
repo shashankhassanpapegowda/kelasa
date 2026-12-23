@@ -54,12 +54,13 @@ def test_resolution_override_beats_weekly_beats_default():
     override = {"working": True, "start": "11:00", "end": "16:00", "break_minutes": 30}
     overridden = resolve_day(FRI, schedule, override, "08:00", "17:00")
     bare = resolve_day(FRI, None, override, "08:00", "17:00")
-    assert bare.source == "override" and bare.grace_minutes == 10 and bare.start == "11:00"
+    assert bare.source == "override" and bare.grace_minutes == 0 and bare.start == "11:00"
     assert overridden.source == "override"
     assert (overridden.start, overridden.end, overridden.break_minutes) == ("11:00", "16:00", 30)
     assert overridden.scheduled_minutes == 5 * 60
     assert overridden.public()["scheduled_work_minutes"] == 5 * 60 - 30
-    assert overridden.grace_minutes == 10
+    assert overridden.grace_minutes == 0
+    assert "grace_minutes" not in overridden.public()
 
     weekly = resolve_day(FRI, schedule, None, "08:00", "17:00")
     assert weekly.source == "weekly"
@@ -70,7 +71,7 @@ def test_resolution_override_beats_weekly_beats_default():
     default = resolve_day(FRI, None, None, "08:00", "17:00")
     assert default.source == "default"
     assert (default.start, default.end) == ("08:00", "17:00")
-    assert default.grace_minutes == LEGACY_GRACE_MINUTES
+    assert default.grace_minutes == 0
     assert default.public()["scheduled_minutes"] is None
     assert "overtime" not in default.public()
 
@@ -90,7 +91,7 @@ def test_missing_weekday_falls_through_to_the_existing_shift():
     schedule = {"grace_minutes": 5, "week": {"0": {"working": True, "start": "09:00", "end": "18:00"}}}
     timing = resolve_day(FRI, schedule, None, "08:15", "16:45")
     assert timing.source == "default"
-    assert (timing.start, timing.end, timing.grace_minutes) == ("08:15", "16:45", 15)
+    assert (timing.start, timing.end, timing.grace_minutes) == ("08:15", "16:45", 0)
 
 
 def test_no_schedule_and_no_shift_is_the_current_default():
@@ -101,15 +102,15 @@ def test_no_schedule_and_no_shift_is_the_current_default():
     assert cap_shift(timing, None, None) == (None, None)
 
 
-def test_late_and_early_in_ist_use_saved_grace_not_overtime():
+def test_late_and_early_in_ist_use_start_not_overtime():
     schedule = office_week(start="09:30", end="18:30", break_minutes=None)
     timing = resolve_day(THU, schedule, None, "09:00", "18:00")
-    # 09:40 IST is exactly the 10-minute grace. 09:41 is one minute late.
-    assert late_minutes(ist("2026-11-26", "09:40"), THU, timing, TZ) == 0
-    assert late_minutes(ist("2026-11-26", "09:41"), THU, timing, TZ) == 1
+    # Check-in at start is on time. One minute past start is late.
+    assert late_minutes(ist("2026-11-26", "09:30"), THU, timing, TZ) == 0
+    assert late_minutes(ist("2026-11-26", "09:31"), THU, timing, TZ) == 1
     assert late_minutes(ist("2026-11-26", "09:29"), THU, timing, TZ) == 0
-    # The UTC instant 04:11Z is 09:41 IST on the attendance date, not the UTC clock.
-    assert late_minutes(datetime(2026, 11, 26, 4, 11, tzinfo=timezone.utc), THU, timing, TZ) == 1
+    # The UTC instant 04:01Z is 09:31 IST on the attendance date, not the UTC clock.
+    assert late_minutes(datetime(2026, 11, 26, 4, 1, tzinfo=timezone.utc), THU, timing, TZ) == 1
 
     assert early_minutes(ist("2026-11-26", "18:00"), THU, timing, TZ) == 30
     assert early_minutes(ist("2026-11-26", "18:30"), THU, timing, TZ) == 0
@@ -121,10 +122,10 @@ def test_override_hours_are_what_late_and_early_use():
     schedule = office_week()
     timing = resolve_day(THU, schedule, {"working": True, "start": "11:00", "end": "16:00"}, "09:30", "18:30")
     assert timing.source == "override"
-    assert late_minutes(ist("2026-11-26", "11:10"), THU, timing, TZ) == 0
-    assert late_minutes(ist("2026-11-26", "11:11"), THU, timing, TZ) == 1
-    # 09:41 would be late against the weekly 09:30 start. The override wins.
-    assert late_minutes(ist("2026-11-26", "09:41"), THU, timing, TZ) == 0
+    assert late_minutes(ist("2026-11-26", "11:00"), THU, timing, TZ) == 0
+    assert late_minutes(ist("2026-11-26", "11:01"), THU, timing, TZ) == 1
+    # 09:31 would be late against the weekly 09:30 start. The override wins.
+    assert late_minutes(ist("2026-11-26", "09:31"), THU, timing, TZ) == 0
     assert early_minutes(ist("2026-11-26", "15:50"), THU, timing, TZ) == 10
     assert cap_shift(timing, "09:30", "18:30") == ("11:00", "16:00")
 
@@ -141,27 +142,31 @@ def test_ist_day_is_the_attendance_date_across_utc_midnight():
     assert late_minutes(moment, THU, thursday, TZ) is None
     assert friday.working is True and friday.start == "09:00"
     assert late_minutes(moment, FRI, friday, TZ) == 0
-    late_moment = datetime(2026, 11, 27, 3, 41, tzinfo=timezone.utc)  # Fri 09:11 IST
+    late_moment = datetime(2026, 11, 27, 3, 31, tzinfo=timezone.utc)  # Fri 09:01 IST
     assert late_minutes(late_moment, FRI, friday, TZ) == 1
 
 
-def test_default_shift_keeps_the_15_minute_grace_and_is_not_early():
+def test_default_shift_is_late_after_start_and_is_not_early():
     timing = resolve_day(THU, None, None, "09:00", "18:00")
-    assert late_minutes(ist("2026-11-26", "09:15"), THU, timing, TZ) == 0
-    assert late_minutes(ist("2026-11-26", "09:16"), THU, timing, TZ) == 1
+    assert late_minutes(ist("2026-11-26", "09:00"), THU, timing, TZ) == 0
+    assert late_minutes(ist("2026-11-26", "09:01"), THU, timing, TZ) == 1
     assert early_minutes(ist("2026-11-26", "17:00"), THU, timing, TZ) is None
     assert cap_shift(timing, "09:00", "18:00") == ("09:00", "18:00")
 
 
-def test_zero_grace_and_custom_grace():
+def test_stored_grace_is_ignored():
     schedule = office_week()
-    schedule["grace_minutes"] = 0
+    schedule["grace_minutes"] = 10
+    timing = resolve_day(THU, schedule, None)
+    assert timing.grace_minutes == 0
+    assert late_minutes(ist("2026-11-26", "09:30"), THU, timing, TZ) == 0
+    assert late_minutes(ist("2026-11-26", "09:31"), THU, timing, TZ) == 1
+    schedule["grace_minutes"] = 15
     timing = resolve_day(THU, schedule, None)
     assert late_minutes(ist("2026-11-26", "09:31"), THU, timing, TZ) == 1
     schedule["grace_minutes"] = 20
     timing = resolve_day(THU, schedule, None)
-    assert late_minutes(ist("2026-11-26", "09:50"), THU, timing, TZ) == 0
-    assert late_minutes(ist("2026-11-26", "09:51"), THU, timing, TZ) == 1
+    assert late_minutes(ist("2026-11-26", "09:50"), THU, timing, TZ) == 20
 
 
 def test_validation_rejects_bad_windows_and_accepts_a_full_week():
