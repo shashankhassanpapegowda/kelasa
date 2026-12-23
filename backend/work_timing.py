@@ -15,8 +15,9 @@ from datetime import date, datetime, time, timezone
 from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
-DEFAULT_GRACE_MINUTES = 10
-LEGACY_GRACE_MINUTES = 15
+# Late starts at the scheduled/shift start. Stored grace on old documents is ignored.
+DEFAULT_GRACE_MINUTES = 0
+LEGACY_GRACE_MINUTES = 0
 MAX_GRACE = 120
 MAX_BREAK = 600
 WEEKDAY_KEYS = {str(i) for i in range(7)}
@@ -61,7 +62,7 @@ class DayTiming:
     start: Optional[str] = None
     end: Optional[str] = None
     break_minutes: Optional[int] = None
-    grace_minutes: int = LEGACY_GRACE_MINUTES
+    grace_minutes: int = 0
     scheduled_minutes: Optional[int] = None
 
     @property
@@ -83,7 +84,6 @@ class DayTiming:
             "start": self.start,
             "end": self.end,
             "break_minutes": self.break_minutes,
-            "grace_minutes": self.grace_minutes if self.uses_schedule else None,
             "scheduled_minutes": self.scheduled_minutes if self.uses_schedule else None,
             "scheduled_work_minutes": work if self.uses_schedule else None,
         }
@@ -118,10 +118,8 @@ def _from_entry(source: str, entry: dict, grace: int) -> DayTiming:
 
 def resolve_day(day: date, schedule: Optional[dict], override: Optional[dict],
                 legacy_start: Optional[str] = None, legacy_end: Optional[str] = None) -> DayTiming:
-    """override > weekly > the existing shift (default)."""
-    grace = DEFAULT_GRACE_MINUTES
-    if schedule and schedule.get("grace_minutes") is not None:
-        grace = int(schedule["grace_minutes"])
+    """override > weekly > the existing shift (default). Stored grace is ignored."""
+    grace = 0
     if override:
         return _from_entry("override", override, grace)
     if schedule:
@@ -135,7 +133,7 @@ def resolve_day(day: date, schedule: Optional[dict], override: Optional[dict],
         working=bool(start),
         start=start,
         end=end,
-        grace_minutes=LEGACY_GRACE_MINUTES,
+        grace_minutes=0,
         scheduled_minutes=window_minutes(start, end) if start and end else None,
     )
 
@@ -161,16 +159,15 @@ def _delta_minutes(moment: datetime, day: date, hhmm: str, tz_name: str) -> Opti
 
 
 def late_minutes(check_in: datetime, day: date, timing: DayTiming, tz_name: str) -> Optional[int]:
-    """Minutes late after grace. None when the day has no start (scheduled off,
-    or no shift at all). A saved timing uses its grace (default 10). The
-    existing shift keeps the 15-minute grace."""
+    """Minutes after the scheduled or shift start. None when the day has no start
+    (scheduled off, or no shift at all). Check-in at or before start is 0.
+    Any later check-in is late by the exact minutes past start. Stored grace is ignored."""
     if not timing.working or not timing.start:
         return None
     delta = _delta_minutes(check_in, day, timing.start, tz_name)
     if delta is None:
         return None
-    grace = timing.grace_minutes if timing.uses_schedule else LEGACY_GRACE_MINUTES
-    return max(delta - grace, 0)
+    return max(delta, 0)
 
 
 def early_minutes(check_out: datetime, day: date, timing: DayTiming, tz_name: str) -> Optional[int]:
@@ -238,8 +235,8 @@ def validate_override(body: dict) -> dict:
     return _validate_entry(body, "this day")
 
 
-def summarize_week(week: dict, grace: int) -> str:
-    parts = [f"grace {grace}m"]
+def summarize_week(week: dict, grace: int = 0) -> str:
+    parts = []
     for i, name in enumerate(WEEKDAY_NAMES):
         entry = week[str(i)]
         if not entry.get("working"):

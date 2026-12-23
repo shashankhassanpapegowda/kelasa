@@ -8,6 +8,8 @@ import CelebrationsCard from "@/components/CelebrationsCard";
 import CelebrationBanner from "@/components/CelebrationBanner";
 import { fmtTime, fmtDuration, fmtAcc, accClass, today } from "@/lib/format";
 import AbsentToday from "@/components/AbsentToday";
+import LateToday from "@/components/LateToday";
+import { lateLabel } from "@/lib/lateToday.mjs";
 import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import MorningDigest from "@/components/admin/MorningDigest";
 import { useI18n } from "@/lib/i18n";
@@ -50,6 +52,7 @@ export default function OverviewTab() {
       </div>
 
       <div className="mt-6"><AbsentToday heading="Absent today"/></div>
+      <div className="mt-6"><LateToday heading={t("late.title")} showBranchFilter/></div>
 
       <a href="#anomalies" className="mt-6 border border-border bg-card p-4 flex items-start justify-between gap-3 flex-wrap hover:bg-secondary" data-testid="overview-anomalies">
         <div className="flex items-start gap-3 min-w-0">
@@ -118,7 +121,7 @@ export default function OverviewTab() {
             {(insights?.top_late || []).map(row => (
               <div key={row.user_id} className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="truncate">{row.name}<span className="block text-[10px] text-muted-foreground">{row.site}</span></span>
-                <span className="font-mono text-xs text-danger shrink-0">+{row.late_by_minutes}m</span>
+                <span className="font-mono text-xs text-danger shrink-0">{lateLabel(row.late_by_minutes, t)}</span>
               </div>
             ))}
             {insights && (insights.top_late || []).length === 0 && <div className="text-sm text-muted-foreground">No late arrivals.</div>}
@@ -245,7 +248,7 @@ export default function OverviewTab() {
           </table>
         </div>
         <p className="px-4 py-3 text-[11px] text-muted-foreground border-t border-border">
-          When a work timing is set, worked time is shown next to that day's scheduled hours. Kelasa does not record overtime. Late is after the scheduled start plus grace (10 minutes unless changed). People with no timing keep their mapped shift and the 15-minute grace.
+          When a work timing is set, worked time is shown next to that day's scheduled hours. Kelasa does not record overtime. Late is any check-in after the scheduled start, or after the mapped shift start when no timing is set.
         </p>
       </div>
 

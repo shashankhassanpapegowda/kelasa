@@ -17,6 +17,7 @@ import { decideSample } from "@/lib/trackSample.mjs";
 import { startDutyWakeLock } from "@/lib/wakeLock.mjs";
 import { Link } from "react-router-dom";
 import AbsentToday from "@/components/AbsentToday";
+import LateToday from "@/components/LateToday";
 import VisitLog, { VisitList } from "@/components/VisitLog";
 import OfflineBanner from "@/components/OfflineBanner";
 import { PhotoModal } from "@/components/admin/PhotoModal";
@@ -288,8 +289,7 @@ export default function Dashboard() {
                   {todayTiming.off || !todayTiming.working
                     ? t("dash.scheduledOff")
                     : <>{t("dash.todayTiming")} · <span className="text-foreground">{todayTiming.start}</span>{todayTiming.end ? ` – ${todayTiming.end}` : ""}
-                      {todayTiming.break_minutes != null ? ` · ${t("dash.breakLimit")} ${todayTiming.break_minutes}m` : ""}
-                      {todayTiming.grace_minutes != null ? ` · ${t("dash.lateAfter")} ${todayTiming.grace_minutes}m` : ""}</>}
+                      {todayTiming.break_minutes != null ? ` · ${t("dash.breakLimit")} ${todayTiming.break_minutes}m` : ""}</>}
                 </div>
               ) : user?.shift_start && (
                 <div className="mt-2 text-xs font-mono text-muted-foreground">
@@ -339,6 +339,7 @@ export default function Dashboard() {
 
           <div className="mt-6"><OfflineBanner detailed/></div>
           <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
+          <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
 
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">

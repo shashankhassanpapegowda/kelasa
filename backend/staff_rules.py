@@ -282,6 +282,15 @@ def absent_people_for(viewer: dict, people: Iterable[dict], scoped_ids=None) -> 
     return chosen
 
 
+def late_people_for(viewer: dict, people: Iterable[dict], scoped_ids=None) -> list:
+    """Late-today names a viewer may see. Same branch rules as Absent today.
+
+    Admin: every branch. Sub-admin: their managed branches (or their team when
+    they have no branches yet). Employee: their own branch only.
+    """
+    return absent_people_for(viewer, people, scoped_ids)
+
+
 # ---------- Staff directory visibility ----------
 # Symmetric branch groups. Missing groups mean each person sees only their own
 # home branch. These helpers do not apply to Absent today, announcements,

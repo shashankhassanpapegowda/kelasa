@@ -46,9 +46,9 @@ def test_breaks_subtracted_and_overtime():
     assert r["net_work_minutes"] == 600 and r["overtime_minutes"] == 60
 
 
-def test_late_needs_shift_and_15min_grace():
-    assert late_by(15) == 0 and late_by(16) == 1
-    assert not is_late(late_by(15), True) and is_late(late_by(16), True) and not is_late(late_by(90), False)
+def test_late_needs_shift_and_starts_after_shift_start():
+    assert late_by(0) == 0 and late_by(1) == 1
+    assert not is_late(late_by(0), True) and is_late(late_by(1), True) and not is_late(late_by(90), False)
 
 
 def _st(d, **kw):

@@ -41,7 +41,6 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
   const [employees, setEmployees] = useState([]);
   const [org, setOrg] = useState({ departments: [], sites: [] });
   const [selectedId, setSelectedId] = useState("");
-  const [grace, setGrace] = useState(10);
   const [week, setWeek] = useState(blankWeek);
   const [saved, setSaved] = useState(false);
   const [legacy, setLegacy] = useState(null);
@@ -80,11 +79,9 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
       setOverrides(data.overrides || []);
       setAudit(data.audit || []);
       if (data.schedule) {
-        setGrace(data.schedule.grace_minutes ?? 10);
         setWeek(weekFromServer(data.schedule.week));
         setSaved(true);
       } else {
-        setGrace(10);
         setWeek(blankWeek());
         setSaved(false);
       }
@@ -105,7 +102,6 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
     setAudit(r.data.audit || []);
     setSaved(!!r.data.schedule);
     if (r.data.schedule) {
-      setGrace(r.data.schedule.grace_minutes ?? 10);
       setWeek(weekFromServer(r.data.schedule.week));
     }
   };
@@ -113,7 +109,7 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
   const saveWeek = async () => {
     setBusy(true);
     try {
-      await api.put(`/admin/employees/${selectedId}/work-timing`, { grace_minutes: Number(grace), week: payloadWeek(week) });
+      await api.put(`/admin/employees/${selectedId}/work-timing`, { week: payloadWeek(week) });
       toast.success("Weekly timing saved");
       await reload();
     } catch (e) { toast.error(errText(e, "Could not save timings")); }
@@ -127,7 +123,6 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
       await api.delete(`/admin/employees/${selectedId}/work-timing`);
       toast.success("Weekly timing cleared");
       setWeek(blankWeek());
-      setGrace(10);
       setSaved(false);
       await reload();
     } catch (e) { toast.error(errText(e, "Could not clear timings")); }
@@ -177,7 +172,6 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
     setBusy(true);
     try {
       const r = await api.post("/admin/work-timings/apply", {
-        grace_minutes: Number(grace),
         week: payloadWeek(week),
         site: site || null,
         department: department || null,
@@ -221,11 +215,7 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         <>
           <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-week">
             <div className="label-overline">Weekly timing</div>
-            <label className="block sm:max-w-xs">
-              <span className="label-overline mb-1.5 block">Late grace (minutes)</span>
-              <input type="number" min="0" max="120" inputMode="numeric" value={grace}
-                onChange={e => setGrace(e.target.value)} className={`${inputCls} font-mono`} data-testid="timing-grace"/>
-            </label>
+            <p className="text-xs text-muted-foreground">A check-in after that day's start is late.</p>
             <div className="space-y-2">
               {DAYS.map((name, i) => {
                 const day = week[String(i)];
@@ -310,7 +300,7 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-copy">
               <div className="flex items-center gap-2"><Copy size={15} weight="bold"/><span className="label-overline">Copy to people</span></div>
-              <p className="text-xs text-muted-foreground">Copies the saved weekly timing and grace. Each person's one-day overrides stay as they are.</p>
+              <p className="text-xs text-muted-foreground">Copies the saved weekly timing. Each person's one-day overrides stay as they are.</p>
               <input value={copyQ} onChange={e => setCopyQ(e.target.value)} placeholder="Search" className={inputCls} data-testid="timing-copy-search"/>
               <div className="max-h-52 overflow-y-auto border border-border divide-y divide-border">
                 {copyList.map(e => (

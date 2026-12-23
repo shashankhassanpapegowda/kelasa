@@ -166,7 +166,7 @@ class TestRegularization:
         assert rec["regularized_by"] and rec["regularized_at"]
         assert rec["original_check_in"] == old["check_in"] and rec["original_check_out"] == old["check_out"]
         assert rec["check_in"].startswith(f"{when}T04:00") and rec["net_work_minutes"] == 510
-        assert rec["late_by_minutes"] == 15  # 15 min grace
+        assert rec["late_by_minutes"] == 30  # 09:30 vs 09:00 start, no grace
         c = requests.get(f"{API}/me/calendar", params={"month": when[:7]}, headers=h).json()
         d = day(c, when)
         assert d["status"] == "late" and d["regularization"]["status"] == "approved"
