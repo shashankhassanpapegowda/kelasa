@@ -8,6 +8,7 @@ export const ADMIN_NAV = [
     items: [
       { id: "overview", label: "Overview" },
       { id: "live", label: "Live Map" },
+      { id: "mark", label: "Mark Attendance" },
       { id: "corrections", label: "Corrections" },
       { id: "alerts", label: "Alerts" },
       { id: "anomalies", label: "Anomalies" },

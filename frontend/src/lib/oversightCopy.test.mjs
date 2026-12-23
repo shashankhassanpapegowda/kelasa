@@ -17,6 +17,11 @@ test("anomaly and audit copy exists in English and Kannada", () => {
     "audit.title",
     "audit.readonly",
     "audit.search",
+    "nav.markAttendance",
+    "proxy.title",
+    "proxy.grant",
+    "proxy.reason.forgot",
+    "proxy.badge",
   ]) {
     const count = src.split(`"${key}"`).length - 1;
     assert.equal(count, 2, key);

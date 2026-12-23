@@ -30,6 +30,7 @@ AUDIT_ACTIONS = {
     # Attendance edits and missed-punch regularisation
     "regularization_approved": "attendance",
     "regularization_rejected": "attendance",
+    "proxy_attendance_marked": "attendance",
     # Leave decisions
     "leave_approved": "leave",
     "leave_rejected": "leave",
@@ -50,6 +51,7 @@ AUDIT_ACTIONS = {
     "profile_updated": "users",
     "field_staff_changed": "users",
     "scope_updated": "users",
+    "proxy_attendance_permission": "users",
     "document_requirement_created": "users",
     "document_requirement_updated": "users",
     "document_requirement_deleted": "users",
@@ -123,9 +125,17 @@ def action_category(action: str) -> Optional[str]:
 
 
 def should_audit(actor: Optional[dict], action: str) -> bool:
-    if not actor or actor.get("role") not in ("admin", "sub_admin"):
+    if not actor or action not in AUDIT_ACTIONS:
         return False
-    return action in AUDIT_ACTIONS
+    role = actor.get("role")
+    if role in ("admin", "sub_admin"):
+        return True
+    # Delegated staff may write only the proxy-mark attendance entry.
+    return (
+        role == "employee"
+        and action == "proxy_attendance_marked"
+        and bool(actor.get("can_mark_proxy_attendance"))
+    )
 
 
 def build_entry(

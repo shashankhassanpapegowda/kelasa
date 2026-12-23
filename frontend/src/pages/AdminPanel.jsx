@@ -13,6 +13,7 @@ import GeofenceAlerts from "@/components/admin/GeofenceAlerts";
 import AlertsTab from "@/components/admin/AlertsTab";
 import SelfiesTab from "@/components/admin/SelfiesTab";
 import CorrectionsTab from "@/components/admin/CorrectionsTab";
+import MarkAttendanceTab from "@/components/admin/MarkAttendanceTab";
 import SettingsTab from "@/components/admin/SettingsTab";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -28,6 +29,7 @@ import {
   Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings,
   ClockCounterClockwise, MapPinArea, BellRinging, Camera, PencilSimpleLine, GearSix,
   CurrencyInr, Clock, ChatsCircle, IdentificationCard, CaretLeft, CaretRight, ShieldWarning,
+  ClipboardText,
 } from "@phosphor-icons/react";
 
 const ICONS = {
@@ -44,6 +46,7 @@ const ICONS = {
   anomalies: ShieldWarning,
   audit: ClockCounterClockwise,
   corrections: PencilSimpleLine,
+  mark: ClipboardText,
   selfies: Camera,
   branches: MapPinArea,
   org: Buildings,
@@ -134,7 +137,7 @@ export default function AdminPanel() {
     const Icon = ICONS[item.id] || Gauge;
     const current = tab === item.id;
     const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
-    const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.label;
+    const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.id === "mark" ? t("nav.markAttendance") : item.label;
     return (
       <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={label}
         aria-current={current ? "page" : undefined}
@@ -178,10 +181,10 @@ export default function AdminPanel() {
                   {isAdmin ? "Employee Management Console" : "Team Console"}
                 </div>
                 <h1 className="page-title">
-                  {(active?.id === "anomalies" ? t("nav.anomalies") : active?.id === "audit" ? t("nav.audit") : active?.label) || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
+                  {(active?.id === "anomalies" ? t("nav.anomalies") : active?.id === "audit" ? t("nav.audit") : active?.id === "mark" ? t("nav.markAttendance") : active?.label) || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
                 </h1>
                 {active && (
-                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.id === "anomalies" ? t("nav.anomalies") : active.id === "audit" ? t("nav.audit") : active.label}</p>
+                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.id === "anomalies" ? t("nav.anomalies") : active.id === "audit" ? t("nav.audit") : active.id === "mark" ? t("nav.markAttendance") : active.label}</p>
                 )}
                 {!isAdmin && (
                   <p className="text-xs text-muted-foreground mt-2 max-w-md">
@@ -196,6 +199,7 @@ export default function AdminPanel() {
             <div className="mt-6">
               {tab === "overview" && <OverviewTab/>}
               {tab === "live" && <LiveTab/>}
+              {tab === "mark" && <MarkAttendanceTab/>}
               {tab === "team" && <TeamTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
               {tab === "timings" && <TimingsTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
               {tab === "leave" && <LeaveTab isAdmin={isAdmin} currentUserId={user?.user_id} onDecided={refreshPending}/>}
@@ -231,7 +235,7 @@ export default function AdminPanel() {
                   const Icon = ICONS[item.id] || Gauge;
                   const current = tab === item.id;
                   const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
-                  const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.label;
+                  const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.id === "mark" ? t("nav.markAttendance") : item.label;
                   return (
                     <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`mobile-tab-${item.id}`}
                       aria-current={current ? "page" : undefined}

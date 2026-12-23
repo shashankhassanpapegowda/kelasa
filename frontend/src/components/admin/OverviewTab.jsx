@@ -14,6 +14,7 @@ import { OfflineSyncBadge } from "@/components/OfflineBanner";
 import MorningDigest from "@/components/admin/MorningDigest";
 import { useI18n } from "@/lib/i18n";
 import { Users, Pulse, Clock, CheckSquare, WarningCircle, AirplaneTilt, Hourglass, MapPin, ShieldWarning } from "@phosphor-icons/react";
+import ProxyBadge from "@/components/ProxyBadge";
 
 export default function OverviewTab() {
   const { t } = useI18n();
@@ -188,6 +189,7 @@ export default function OverviewTab() {
                   <td className="p-3" data-label="Employee">
                     <div className="font-medium">{r.name || r.user_id}</div>
                     <div className="text-xs text-muted-foreground">{r.email}</div>
+                    <div className="mt-1"><ProxyBadge record={r}/></div>
                     <div className="text-[10px] font-mono text-muted-foreground mt-0.5 space-y-0.5">
                       {r.timing ? (
                         r.timing.off || !r.timing.working ? (
