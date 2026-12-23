@@ -57,6 +57,7 @@ from push_delivery import (
     PUSH_URL, delivery_for, log_snippet, preference_flags, preference_for_user_push,
     public_payload, push_exception_body, subscription_is_dead,
 )
+from csv_safe import csv_safe_row
 from decimal import Decimal
 
 ROOT_DIR = Path(__file__).parent
@@ -747,12 +748,58 @@ def spawn_push(employee_id: str, payload: dict):
     _push_tasks.add(task)
     task.add_done_callback(_push_tasks.discard)
 
-async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get("session_token")
-    if not token:
+PASSWORD_CHANGE_ALLOWED_PATHS = (
+    "/api/auth/me", "/api/auth/change-password", "/api/auth/logout",
+)
+SESSION_COOKIE_NAME = "session_token"
+SESSION_MAX_AGE = 7 * 24 * 60 * 60
+
+
+def parse_session_expiry(value) -> Optional[datetime]:
+    """Accept BSON dates and the ISO strings already stored on user_sessions."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        expires_at = value
+    elif isinstance(value, str):
+        try:
+            expires_at = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at
+
+
+def session_token_from_request(request: Optional[Request], auth: Optional[str] = None) -> Optional[str]:
+    token = request.cookies.get(SESSION_COOKIE_NAME) if request else None
+    if not token and auth:
+        token = auth
+    if not token and request:
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
             token = auth_header[7:]
+    return token or None
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME, value=token,
+        max_age=SESSION_MAX_AGE, httponly=True, secure=True, samesite="lax", path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE_NAME, path="/", secure=True, httponly=True, samesite="lax",
+    )
+
+
+async def get_session_user(request: Request, auth: Optional[str] = None) -> dict:
+    """Validate cookie, Bearer, or ?auth= the same way on every endpoint."""
+    token = session_token_from_request(request, auth)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -760,23 +807,22 @@ async def get_current_user(request: Request) -> dict:
     if not session:
         raise HTTPException(status_code=401, detail="Invalid session")
 
-    expires_at = session["expires_at"]
-    if isinstance(expires_at, str):
-        expires_at = datetime.fromisoformat(expires_at)
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at < now_utc():
+    expires_at = parse_session_expiry(session.get("expires_at_dt") or session.get("expires_at"))
+    if expires_at is None or expires_at < now_utc():
+        await db.user_sessions.delete_one({"session_token": token})
         raise HTTPException(status_code=401, detail="Session expired")
 
     user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     user.pop("password_hash", None)
-    if user.get("must_change_password") and request.url.path not in (
-        "/api/auth/me", "/api/auth/change-password", "/api/auth/logout",
-    ):
+    if user.get("must_change_password") and request.url.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
         raise HTTPException(status_code=403, detail="Set your own password before continuing")
     return user
+
+
+async def get_current_user(request: Request) -> dict:
+    return await get_session_user(request)
 
 async def require_admin(user: dict = Depends(get_current_user)) -> dict:
     if user.get("role") != "admin":
@@ -887,14 +933,10 @@ async def get_me(user: dict = Depends(get_current_user)):
 
 @api_router.post("/auth/logout")
 async def logout(request: Request, response: Response):
-    token = request.cookies.get("session_token")
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+    token = session_token_from_request(request)
     if token:
         await db.user_sessions.delete_one({"session_token": token})
-    response.delete_cookie("session_token", path="/")
+    clear_session_cookie(response)
     return {"ok": True}
 
 # ---------- Email (SMTP) ----------
@@ -1012,6 +1054,8 @@ async def send_email(*, to: str, subject: str, html: str, reply_to: Optional[str
 MIN_PASSWORD_LENGTH = 8
 MAX_LOGIN_ATTEMPTS = 5
 MAX_ACCOUNT_ATTEMPTS = 10
+MAX_FORGOT_PER_EMAIL = 5
+MAX_FORGOT_PER_IP = 10
 LOCKOUT_MINUTES = 15
 
 def hash_password(password: str) -> str:
@@ -1031,16 +1075,17 @@ def validate_password(password: str) -> str:
 
 async def issue_session(user_id: str, response: Response) -> str:
     token = pysecrets.token_urlsafe(32)
+    expires = now_utc() + timedelta(days=7)
     await db.user_sessions.insert_one({
         "user_id": user_id,
         "session_token": token,
-        "expires_at": (now_utc() + timedelta(days=7)).isoformat(),
+        # Keep the ISO string so existing readers stay compatible. The BSON
+        # date is what the TTL index uses; Mongo TTL ignores string fields.
+        "expires_at": expires.isoformat(),
+        "expires_at_dt": expires,
         "created_at": now_utc().isoformat(),
     })
-    response.set_cookie(
-        key="session_token", value=token,
-        max_age=7 * 24 * 60 * 60, httponly=True, secure=True, samesite="none", path="/",
-    )
+    set_session_cookie(response, token)
     return token
 
 async def check_lockout(identifier: str):
@@ -1106,17 +1151,20 @@ async def change_password(payload: PasswordChange, request: Request, user: dict 
         "must_change_password": False,
         "password_set_at": now_utc().isoformat(),
     }})
-    current_token = request.cookies.get("session_token")
-    if not current_token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            current_token = auth_header[7:]
+    current_token = session_token_from_request(request)
     await db.user_sessions.delete_many({"user_id": user["user_id"], "session_token": {"$ne": current_token}})
     return {"ok": True}
 
 @api_router.post("/auth/forgot-password")
-async def forgot_password(payload: ForgotPassword, background: BackgroundTasks):
+async def forgot_password(payload: ForgotPassword, request: Request, background: BackgroundTasks):
     email = payload.email.strip().lower()
+    ip = client_ip(request)
+    ip_id = f"forgot-ip:{ip}"
+    email_id = f"forgot-email:{email}"
+    await check_lockout(ip_id)
+    await check_lockout(email_id)
+    await register_failed_attempt(ip_id, limit=MAX_FORGOT_PER_IP)
+    await register_failed_attempt(email_id, limit=MAX_FORGOT_PER_EMAIL)
     user = await db.users.find_one({"email": email}, {"_id": 0, "user_id": 1, "name": 1, "email": 1})
     if user:
         await db.password_reset_tokens.delete_many({"user_id": user["user_id"], "used": False})
@@ -1204,6 +1252,10 @@ async def ensure_indexes():
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
     await db.password_reset_tokens.create_index("token", unique=True)
     await db.login_attempts.create_index("identifier", unique=True)
+    await db.user_sessions.create_index("session_token", unique=True)
+    # TTL only deletes documents whose indexed field is a BSON date. Existing
+    # sessions keep ISO-string expires_at; expires_at_dt is backfilled below.
+    await db.user_sessions.create_index("expires_at_dt", expireAfterSeconds=0, name="user_sessions_ttl")
     await db.work_schedules.create_index("user_id", unique=True)
     await db.work_schedule_overrides.create_index([("user_id", 1), ("date", 1)], unique=True)
     await db.work_timing_audit.create_index([("user_id", 1), ("created_at", -1)])
@@ -1249,26 +1301,16 @@ async def ensure_indexes():
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
 async def download_file(path: str, request: Request, auth: Optional[str] = Query(None)):
-    token = request.cookies.get("session_token") or auth
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
-    if not session:
-        raise HTTPException(status_code=401, detail="Invalid session")
+    viewer = await get_session_user(request, auth)
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != APP_NAME:
         raise HTTPException(status_code=404, detail="File not found")
     if parts[1] == "chat":
         # Stricter than other photos: the two people in the thread, and an admin.
         # A sub-admin who is not one of those two is refused, even if they manage them.
-        await authorize_chat_photo(session["user_id"], parts[2])
-    elif parts[1] != "avatars" and parts[2] != session["user_id"]:
-        viewer = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
-        if not viewer or viewer.get("role") not in ("admin", "sub_admin"):
+        await authorize_chat_photo(viewer["user_id"], parts[2])
+    elif parts[1] != "avatars" and parts[2] != viewer["user_id"]:
+        if viewer.get("role") not in ("admin", "sub_admin"):
             raise HTTPException(status_code=403, detail="Not allowed")
         if viewer["role"] == "sub_admin":
             await ensure_in_scope(viewer, parts[2])
@@ -2401,6 +2443,10 @@ async def auto_close_loop():
             await auto_close_stale_sessions()
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"auto-close failed: {exc}")
+        try:
+            await purge_expired_sessions()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"session cleanup failed: {exc}")
         await asyncio.sleep(300)
 
 def running_minutes(rec: dict, now: datetime) -> int:
@@ -4112,43 +4158,22 @@ async def admin_reports(
 
 @api_router.get("/admin/reports.csv")
 async def admin_reports_csv(
+    request: Request,
     from_date: str = Query(..., alias="from"),
     to_date: str = Query(..., alias="to"),
-    request: Request = None,
     auth: Optional[str] = Query(None),
     branch: Optional[str] = None,
     department: Optional[str] = None,
     employee: Optional[str] = None,
 ):
-    # Manual auth so we can support browser download with ?auth= token
-    token = request.cookies.get("session_token") if request else None
-    if not token:
-        token = auth
-    if not token and request:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
-    if not session:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    u = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
-    if not u or u.get("role") not in ("admin", "sub_admin"):
-        raise HTTPException(status_code=403, detail="Admin only")
+    u = await manager_from_request(request, auth)
 
     rows = filter_report_rows(await build_report(from_date, to_date, await scoped_user_ids(u)), branch, department, employee)
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow([
-        "Employee", "Email", "Department", "Home Branch", "Punched At", "Shift Start", "Shift End", "Break Limit (min)",
-        "Present Days", "Leave Days", "Holidays", "Weekly Off Days", "No Shift Days", "Absent Days", "Late Days", "Total Late (min)",
-        "Total Work (h:m)", "Total Break (min)", "Over-Break Days", "Sessions", "Auto-closed (missed checkout)",
-    ])
+    data = []
     for r in rows:
         hours = (r["total_work_minutes"] or 0) // 60
         mins = (r["total_work_minutes"] or 0) % 60
-        writer.writerow([
+        data.append([
             r["name"], r["email"], r.get("department") or "", r.get("site") or "", r.get("punch_branches") or "",
             r["shift_start"] or "", r["shift_end"] or "",
             r["break_max_minutes"], r["present_days"], r["leave_days"], r["holiday_days"], r["weekly_off_days"], r["no_shift_days"], r["absent_days"],
@@ -4156,13 +4181,11 @@ async def admin_reports_csv(
             f"{hours}h {mins}m",
             r["total_break_minutes"], r["over_break_days"], r["sessions"], r["auto_closed_sessions"],
         ])
-    buf.seek(0)
-    filename = f"attendance_report_{from_date}_to_{to_date}.csv"
-    return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
-    )
+    return csv_response([
+        "Employee", "Email", "Department", "Home Branch", "Punched At", "Shift Start", "Shift End", "Break Limit (min)",
+        "Present Days", "Leave Days", "Holidays", "Weekly Off Days", "No Shift Days", "Absent Days", "Late Days", "Total Late (min)",
+        "Total Work (h:m)", "Total Break (min)", "Over-Break Days", "Sessions", "Auto-closed (missed checkout)",
+    ], data, f"attendance_report_{from_date}_to_{to_date}.csv")
 
 # ---------- Push subscription endpoints ----------
 @api_router.get("/push/public-key")
@@ -4521,26 +4544,13 @@ async def manager_from_request(request: Request, auth: Optional[str]) -> dict:
     return u
 
 async def user_from_request(request: Request, auth: Optional[str]) -> dict:
-    token = request.cookies.get("session_token") or auth
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
-    if not session:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    u = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
-    if not u:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    return u
+    return await get_session_user(request, auth)
 
 def csv_response(header: List[str], rows: List[list], filename: str) -> StreamingResponse:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(header)
-    writer.writerows(rows)
+    writer.writerow(csv_safe_row(header))
+    writer.writerows(csv_safe_row(row) for row in rows)
     return StreamingResponse(
         iter([buf.getvalue()]), media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -6773,10 +6783,42 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+async def migrate_session_expiry_fields():
+    """Copy ISO-string expires_at onto expires_at_dt without rewriting expires_at.
+
+    Active sessions keep working: validation still accepts the original ISO
+    string, and the TTL index only starts applying after the datetime exists.
+    """
+    async for doc in db.user_sessions.find({}, {"_id": 1, "expires_at": 1, "expires_at_dt": 1}):
+        if isinstance(doc.get("expires_at_dt"), datetime):
+            continue
+        expires_at = parse_session_expiry(doc.get("expires_at"))
+        if expires_at is None:
+            continue
+        await db.user_sessions.update_one({"_id": doc["_id"]}, {"$set": {"expires_at_dt": expires_at}})
+
+
+async def purge_expired_sessions():
+    now = now_utc()
+    await db.user_sessions.delete_many({"expires_at_dt": {"$lte": now}})
+    stale_ids = []
+    async for doc in db.user_sessions.find(
+        {"$or": [{"expires_at_dt": {"$exists": False}}, {"expires_at_dt": None}]},
+        {"_id": 1, "expires_at": 1},
+    ):
+        expires_at = parse_session_expiry(doc.get("expires_at"))
+        if expires_at is None or expires_at < now:
+            stale_ids.append(doc["_id"])
+    if stale_ids:
+        await db.user_sessions.delete_many({"_id": {"$in": stale_ids}})
+
+
 @app.on_event("startup")
 async def startup():
     init_storage()
     await ensure_indexes()
+    await migrate_session_expiry_fields()
+    await purge_expired_sessions()
     await ensure_document_requirements()
     await recalc_attendance_migration()
     _track(asyncio.create_task(run_selfie_purge()))

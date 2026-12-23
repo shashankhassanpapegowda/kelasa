@@ -56,22 +56,7 @@
             #kelasa-splash .by { position: absolute; bottom: calc(7vh + env(safe-area-inset-bottom)); text-align: center; font-family: 'Inter', sans-serif; font-size: 13px; line-height: 1.6; }
             #kelasa-splash .by span { display: block; color: #78787f; }
         </style>
-        <script>
-            (function () {
-                var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-                if (standalone) document.documentElement.classList.add("kelasa-app");
-                window.__kelasaSplashStart = Date.now();
-                window.hideKelasaSplash = function () {
-                    var el = document.getElementById("kelasa-splash");
-                    if (!el) return;
-                    var wait = Math.max(0, 900 - (Date.now() - window.__kelasaSplashStart));
-                    setTimeout(function () {
-                        el.classList.add("hide");
-                        setTimeout(function () { el.remove(); }, 400);
-                    }, wait);
-                };
-            })();
-        </script>
+        <script src="%PUBLIC_URL%/kelasa-splash.js"></script>
     </head>
     <body>
         <noscript>You need to enable JavaScript to run this app.</noscript>

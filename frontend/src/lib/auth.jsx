@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { api, setToken, setUnauthorizedHandler } from "@/lib/api";
+import { api, clearLegacyToken, setUnauthorizedHandler } from "@/lib/api";
 import { syncPushSubscription } from "@/lib/push";
 
 const AuthContext = createContext(null);
@@ -23,7 +23,7 @@ export function AuthProvider({ children }) {
     // Wire global 401 handler — any expired session kicks user back to login cleanly.
     setUnauthorizedHandler(() => {
       setUser(null);
-      setToken(null);
+      clearLegacyToken();
       if (window.location.pathname !== "/") {
         window.location.replace("/");
       }
@@ -43,7 +43,7 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.warn("logout request failed", err);
     }
-    setToken(null);
+    clearLegacyToken();
     setUser(null);
   };
 

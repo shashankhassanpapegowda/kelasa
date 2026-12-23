@@ -60,7 +60,7 @@ class TestLogin:
         assert d["user"]["email"] == RAVI_EMAIL and d["user"]["role"] == "employee"
         assert no_hash(d)
         sc = r.headers.get("set-cookie", "").lower()
-        assert "session_token=" in sc and "httponly" in sc and "secure" in sc and "samesite=none" in sc
+        assert "session_token=" in sc and "httponly" in sc and "secure" in sc and "samesite=lax" in sc
         me = requests.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {d['session_token']}"})
         assert me.status_code == 200 and me.json()["email"] == RAVI_EMAIL and no_hash(me.json())
 

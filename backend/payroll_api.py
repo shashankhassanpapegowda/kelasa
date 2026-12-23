@@ -39,6 +39,7 @@ from payroll_ndp import days_paid
 from payroll_pdf import default_template, render_payslip
 from work_timing import resolve_day
 from push_delivery import PUSH_URL
+from csv_safe import csv_safe_row
 
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -1031,8 +1032,8 @@ async def export_run(run_id: str, request: Request, kind: str = "register"):
 def _csv_bytes(header, rows) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(header)
-    writer.writerows(rows)
+    writer.writerow(csv_safe_row(header))
+    writer.writerows(csv_safe_row(row) for row in rows)
     return buf.getvalue().encode("utf-8")
 
 
