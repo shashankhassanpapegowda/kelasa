@@ -6,7 +6,7 @@ with an in-memory stand-in for Mongo, so they do not need a running database.
 import asyncio
 import inspect
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
@@ -96,6 +96,12 @@ class _Collection:
         for doc in self.docs:
             if _match(doc, query):
                 doc.update(update.get("$set") or {})
+                return
+
+    async def delete_one(self, query):
+        for i, doc in enumerate(self.docs):
+            if _match(doc, query):
+                del self.docs[i]
                 return
 
 
@@ -443,8 +449,9 @@ def _seed_people():
         {"user_id": "sub_out", "role": "sub_admin", "managed_departments": ["Administration"], "managed_sites": ["Tumkur Yard"]},
         {"user_id": "sub_mgr", "role": "sub_admin", "managed_departments": [], "managed_sites": []},
     ]
+    expires = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     db.user_sessions.docs = [
-        {"user_id": uid, "session_token": f"tok_{uid}"}
+        {"user_id": uid, "session_token": f"tok_{uid}", "expires_at": expires}
         for uid in ("emp_a", "emp_b", "admin", "sub_in", "sub_out", "sub_mgr")
     ]
     return db

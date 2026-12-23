@@ -11,4 +11,4 @@ All times Asia/Kolkata. Production runs them from a small cron container that ca
 
 Operational notes
 - Do not regenerate the VAPID keys: existing push subscriptions stop working.
-- Keep the Bearer-token fallback for sessions (`Authorization: Bearer`, token in localStorage `gtg_session_token`); some Android browsers drop the cookie.
+- Browser sessions use the `HttpOnly` `session_token` cookie. The API still accepts `Authorization: Bearer` for tests and non-browser clients.

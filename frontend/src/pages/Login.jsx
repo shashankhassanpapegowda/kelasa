@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, setToken, apiErrorMessage } from "@/lib/api";
+import { api, apiErrorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "sonner";
 import { ArrowRight, MapTrifold, ClockClockwise, ShieldCheck, Eye, EyeSlash, WarningCircle, CaretLeft } from "@phosphor-icons/react";
@@ -29,7 +29,6 @@ export default function Login() {
     setBusy(true);
     try {
       const res = await api.post("/auth/login", { email: email.trim(), password });
-      if (res.data.session_token) setToken(res.data.session_token);
       setUser(res.data.user);
     } catch (err) {
       setError(apiErrorMessage(err, t("login.signError")));

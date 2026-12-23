@@ -1,11 +1,15 @@
 # Auth testing: email and password login
 
-Sessions are server-side rows in `user_sessions` (not JWT). Password login issues a `session_token` cookie (httpOnly, secure, SameSite=None) plus a Bearer fallback that the frontend stores in localStorage under `gtg_session_token`.
+Sessions are server-side rows in `user_sessions` (not JWT). Password login issues an `HttpOnly`, `Secure`, `SameSite=Lax` `session_token` cookie. The browser uses that cookie (`withCredentials: true`) on same-origin `https://kelasa.gtgroups.in`. The API still accepts `Authorization: Bearer` for tests and non-browser clients. The frontend does not keep `gtg_session_token` in `localStorage`; any leftover value is cleared on load and logout.
+
+Every authenticated route, including `/api/files/...` and CSV downloads, goes through the same session check: the session must exist, `expires_at` must still be in the future (401 if not), and `must_change_password` blocks everything except `/auth/me`, `/auth/change-password`, and `/auth/logout`.
+
+Expired sessions are rejected immediately. MongoDB also drops them with a TTL index on `expires_at_dt` (a BSON date). Existing ISO-string `expires_at` values stay in place; startup copies them onto `expires_at_dt` so active sessions keep working.
 
 ## Endpoints
 - `POST /api/auth/login` `{email, password}` → `{user, session_token}` + cookie
 - `POST /api/auth/change-password` `{current_password, new_password}` (authenticated)
-- `POST /api/auth/forgot-password` `{email}` → always `{ok:true}` (no account enumeration); emails a reset link
+- `POST /api/auth/forgot-password` `{email}` → always `{ok:true}` (no account enumeration); emails a reset link. Limited to 5 requests per email and 10 per IP in 15 minutes (429 after that).
 - `POST /api/auth/reset-password` `{token, new_password}` → clears all sessions for that user
 - `PATCH /api/admin/employees/{user_id}/password` `{password}` (admin/sub-admin, scoped) → temporary password, forces change, ends their sessions
 - `POST /api/auth/logout`
