@@ -195,3 +195,40 @@ def test_sub_admin_sees_scoped_branches_and_admin_sees_all(api):
     for row in admin["people"]:
         _assert_public(row)
     assert api.get("/api/late-today").status_code == 401
+
+
+def test_late_today_kpi_matches_live_zero_grace_when_stored_late_is_zero(api):
+    """Punches saved under the old grace still have late_by_minutes 0.
+    The Overview KPI must recompute lateness the same way as Late arrivals."""
+    stats = api.get("/api/admin/stats", headers=_headers("tok_amy"))
+    digest = api.get("/api/admin/morning-digest", headers=_headers("tok_amy"))
+    late = api.get("/api/late-today", headers=_headers("tok_amy"))
+    assert stats.status_code == 200, stats.text
+    assert digest.status_code == 200, digest.text
+    assert late.status_code == 200, late.text
+    digest_names = [row["name"] for row in digest.json()["late"]]
+    late_names = [row["name"] for row in late.json()["people"]]
+    assert digest_names == ["Ben Beta", "Ada Alpha"]
+    assert late_names == ["Ben Beta", "Ada Alpha"]
+    assert stats.json()["late_today"] == 2
+    assert stats.json()["late_today"] == len(digest.json()["late"]) == len(late.json()["people"])
+    stored = api.get("/api/admin/attendance", params={"date": DAY.isoformat()}, headers=_headers("tok_amy"))
+    assert stored.status_code == 200, stored.text
+    by_user = {row["user_id"]: row for row in stored.json().get("records") or []}
+    assert by_user["ada"]["late_by_minutes"] == 0
+    assert by_user["ben"]["late_by_minutes"] == 0
+
+
+def test_morning_digest_includes_managers_and_unassigned_to_match_kpis(api):
+    digest = api.get("/api/admin/morning-digest", headers=_headers("tok_amy")).json()
+    stats = api.get("/api/admin/stats", headers=_headers("tok_amy")).json()
+    branches = {row["branch"]: row for row in digest["branches"]}
+    assert "Unassigned" in branches
+    assert branches["Unassigned"]["headcount"] >= 1  # Amy Admin has no site
+    assert digest["totals"]["headcount"] == sum(row["headcount"] for row in digest["branches"])
+    assert digest["totals"]["checked_in"] == sum(row["checked_in"] for row in digest["branches"])
+    assert stats["total_employees"] == digest["totals"]["headcount"]
+    assert stats["today_checkins"] == digest["totals"]["checked_in"]
+    # Managers are part of headcount: 5 employees + 2 sub-admins + 1 admin.
+    assert stats["total_employees"] == 8
+    assert stats["today_checkins"] == 4

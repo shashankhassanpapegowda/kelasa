@@ -74,6 +74,19 @@
     .stat-value {
         font-family: 'Space Grotesk', sans-serif;
         @apply text-4xl font-semibold tracking-tight;
+        white-space: nowrap;
+        line-height: 1.05;
+        overflow: visible;
+    }
+    .stat-value-fit {
+        font-family: 'Space Grotesk', sans-serif;
+        font-weight: 600;
+        font-size: clamp(1.05rem, 0.55vw + 0.85rem, 1.65rem);
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        line-height: 1.05;
+        overflow: visible;
+        max-width: 100%;
     }
 }
 
@@ -87,10 +100,12 @@ html[lang="kn"] select {
 html[lang="kn"] h1,
 html[lang="kn"] h2,
 html[lang="kn"] h3,
-html[lang="kn"] .stat-value {
+html[lang="kn"] .stat-value,
+html[lang="kn"] .stat-value-fit {
     font-family: "Noto Sans Kannada", "Hubballi", "Space Grotesk", sans-serif;
     letter-spacing: 0;
-    line-height: 1.3;
+    line-height: 1.2;
+    white-space: nowrap;
 }
 html[lang="kn"] .label-overline,
 html[lang="kn"] .uppercase {

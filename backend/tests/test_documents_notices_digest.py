@@ -280,9 +280,10 @@ def test_admin_insights_split_today_by_branch(api):
     by_branch = {row["branch"]: row for row in body["branches"]}
     assert by_branch["DocAlpha"]["late"] == 2
     assert by_branch["DocAlpha"]["present"] == 0
-    assert by_branch["DocAlpha"]["absent"] == 1
+    assert by_branch["DocAlpha"]["absent"] == 2  # Avi and Sam have not checked in
     assert by_branch["DocBeta"]["on_leave"] == 1
-    assert by_branch["DocBeta"]["absent"] == 0
+    assert by_branch["DocBeta"]["absent"] == 1  # Sid has not checked in
+    assert by_branch["Unassigned"]["absent"] == 1
     assert body["pending"]["leave"] == 1
     assert body["pending"]["regularisations"] == 1
     assert body["pending"]["face_checks"] == 0
@@ -373,11 +374,21 @@ def test_morning_digest_aggregation_and_scoped_push(api):
     body = admin.json()
     alpha = _branch(body, "DocAlpha")
     beta = _branch(body, "DocBeta")
-    assert (alpha["checked_in"], alpha["on_leave"], alpha["not_checked_in"]) == (2, 0, 1)
-    assert (beta["checked_in"], beta["on_leave"], beta["not_checked_in"]) == (0, 1, 0)
+    unassigned = _branch(body, "Unassigned")
+    # Employees plus the branch sub-admin; pending invites stay out.
+    assert (alpha["checked_in"], alpha["on_leave"], alpha["not_checked_in"], alpha["headcount"]) == (2, 0, 2, 4)
+    # Ben on leave, plus Sid who has not checked in.
+    assert (beta["checked_in"], beta["on_leave"], beta["not_checked_in"], beta["headcount"]) == (0, 1, 1, 2)
+    # Admin with no branch is listed instead of being dropped.
+    assert (unassigned["checked_in"], unassigned["on_leave"], unassigned["not_checked_in"], unassigned["headcount"]) == (0, 0, 1, 1)
     assert body["totals"]["checked_in"] == 2
     assert body["totals"]["on_leave"] == 1
-    assert body["totals"]["not_checked_in"] == 1
+    assert body["totals"]["not_checked_in"] == 4
+    assert body["totals"]["headcount"] == 7
+    stats = api.get("/api/admin/stats", headers=_headers("tok_amy")).json()
+    assert stats["total_employees"] == body["totals"]["headcount"]
+    assert stats["today_checkins"] == body["totals"]["checked_in"]
+    assert stats["late_today"] == len(body["late"])
     late = {row["user_id"]: row["late_by_minutes"] for row in body["late"]}
     assert late == {"ada": 25, "noa": 20}
     assert body["pending"] == {"leave": 1, "corrections": 1, "bank": 1}

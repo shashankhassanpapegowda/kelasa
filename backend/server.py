@@ -2417,9 +2417,13 @@ async def admin_stats(user: dict = Depends(require_manager)):
     today = user_local_today(user)
     ids = await scoped_user_ids(user)
     uf = user_filter(ids)
-    total_employees = await db.users.count_documents(uf)
+    digest = await build_morning_digest(user, today)
+    # Same population and live zero-grace lateness as the Morning digest, so
+    # Headcount / Check-ins / Late Today stay aligned with that table and list.
+    total_employees = digest["totals"]["headcount"]
+    today_checkins = digest["totals"]["checked_in"]
+    late_today = len(digest["late"])
     on_duty = await db.attendance.count_documents({"check_out": None, **uf})
-    today_checkins = await db.attendance.count_documents({"date": today, **uf})
     pipeline = [
         {"$match": {"date": today, "net_work_minutes": {"$exists": True}, **uf}},
         {"$group": {"_id": None, "total": {"$sum": "$net_work_minutes"}}}
@@ -2431,9 +2435,6 @@ async def admin_stats(user: dict = Depends(require_manager)):
     now = now_utc()
     for rec in await db.attendance.find({"check_out": None, **uf}, {"_id": 0}).to_list(2000):
         total_minutes += running_minutes(rec, now)
-    shift_ids = {u["user_id"] for u in await db.users.find({**uf, "shift_start": {"$nin": [None, ""]}}, {"_id": 0, "user_id": 1}).to_list(5000)}
-    late_today = len({r["user_id"] for r in await db.attendance.find(
-        {"date": today, "late_by_minutes": {"$gt": 0}, **uf}, {"_id": 0, "user_id": 1}).to_list(5000) if r["user_id"] in shift_ids})
     leave_q = {"status": "approved", "start_date": {"$lte": today}, "end_date": {"$gte": today}, **uf}
     on_leave_today = await db.leave_requests.count_documents(leave_q)
     pending_leave = await db.leave_requests.count_documents({"status": "pending", **uf})
@@ -5749,12 +5750,14 @@ async def _late_minutes_for(user: dict, rec: dict, timing: DayTiming) -> Optiona
 
 async def build_morning_digest(actor: dict, day: str) -> dict:
     """Branch attendance for one IST day, late arrivals, and approvals still waiting.
-    Admin: every branch. Sub-admin: the people their existing team scope already covers."""
+    Admin: every branch. Sub-admin: the people their existing team scope already covers.
+    Includes every joined user in scope (employees and managers) so the branch
+    table matches Overview headcount and check-ins, including Unassigned."""
     ids = await scoped_user_ids(actor)
     uf = user_filter(ids)
     staff = await db.users.find(
-        {**uf, "role": "employee", "pending_invite": {"$ne": True}},
-        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1},
+        {**uf, "pending_invite": {"$ne": True}},
+        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1, "role": 1},
     ).to_list(5000)
     by_id = {person["user_id"]: person for person in staff}
     staff_ids = list(by_id)
@@ -6170,8 +6173,8 @@ async def late_today(user: dict = Depends(get_current_user)):
     day = user_local_today(user)
     day_d = ddate.fromisoformat(day)
     staff = await db.users.find(
-        {"role": "employee", "pending_invite": {"$ne": True}},
-        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1},
+        {"pending_invite": {"$ne": True}},
+        {"_id": 0, "user_id": 1, "name": 1, "site": 1, "shift_start": 1, "shift_end": 1, "timezone": 1, "role": 1},
     ).to_list(5000)
     by_id = {person["user_id"]: person for person in staff}
     first: dict = {}

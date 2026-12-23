@@ -12,7 +12,6 @@ export const ADMIN_NAV = [
       { id: "corrections", label: "Corrections" },
       { id: "alerts", label: "Alerts" },
       { id: "anomalies", label: "Anomalies" },
-      { id: "selfies", label: "Selfies" },
       { id: "calendar", label: "Holidays" },
     ],
   },
