@@ -14,6 +14,8 @@ test("the console is grouped and payroll is admin only", () => {
   assert.ok(admin.includes("documents"));
   assert.ok(admin.includes("anomalies"));
   assert.ok(admin.includes("audit"));
+  assert.equal(admin.includes("selfies"), false);
+  assert.equal(sub.includes("selfies"), false);
   assert.equal(sub.includes("payroll"), false);
   assert.equal(sub.includes("chats"), false);
   assert.equal(sub.includes("settings"), false);

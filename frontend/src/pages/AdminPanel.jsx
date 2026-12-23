@@ -11,7 +11,6 @@ import ActivityTab from "@/components/admin/ActivityTab";
 import BranchesTab from "@/components/admin/BranchesTab";
 import GeofenceAlerts from "@/components/admin/GeofenceAlerts";
 import AlertsTab from "@/components/admin/AlertsTab";
-import SelfiesTab from "@/components/admin/SelfiesTab";
 import CorrectionsTab from "@/components/admin/CorrectionsTab";
 import MarkAttendanceTab from "@/components/admin/MarkAttendanceTab";
 import SettingsTab from "@/components/admin/SettingsTab";
@@ -27,7 +26,7 @@ import { visibleAdminNav } from "@/lib/adminNav.mjs";
 import { useI18n } from "@/lib/i18n";
 import {
   Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings,
-  ClockCounterClockwise, MapPinArea, BellRinging, Camera, PencilSimpleLine, GearSix,
+  ClockCounterClockwise, MapPinArea, BellRinging, PencilSimpleLine, GearSix,
   CurrencyInr, Clock, ChatsCircle, IdentificationCard, CaretLeft, CaretRight, ShieldWarning,
   ClipboardText,
 } from "@phosphor-icons/react";
@@ -47,7 +46,6 @@ const ICONS = {
   audit: ClockCounterClockwise,
   corrections: PencilSimpleLine,
   mark: ClipboardText,
-  selfies: Camera,
   branches: MapPinArea,
   org: Buildings,
   activity: ClockCounterClockwise,
@@ -99,9 +97,10 @@ export default function AdminPanel() {
 
   const firstSync = useRef(true);
   useEffect(() => {
-    if (window.location.hash !== `#${tab}`) window.history[firstSync.current ? "replaceState" : "pushState"](null, "", `#${tab}`);
+    const next = visibleAdminNav(isAdmin).flatMap(section => section.items.map(item => item.id)).includes(tab) ? tab : "overview";
+    if (window.location.hash !== `#${next}`) window.history[firstSync.current ? "replaceState" : "pushState"](null, "", `#${next}`);
     firstSync.current = false;
-  }, [tab]);
+  }, [tab, isAdmin]);
   useEffect(() => {
     const onHash = () => setTab(window.location.hash.replace("#", "") || "overview");
     window.addEventListener("hashchange", onHash);
@@ -113,7 +112,8 @@ export default function AdminPanel() {
 
   const sections = visibleAdminNav(isAdmin);
   const visibleIds = sections.flatMap(section => section.items.map(item => item.id));
-  const active = sections.flatMap(section => section.items.map(item => ({ ...item, section }))).find(item => item.id === tab);
+  const currentTab = visibleIds.includes(tab) ? tab : "overview";
+  const active = sections.flatMap(section => section.items.map(item => ({ ...item, section }))).find(item => item.id === currentTab);
 
   useEffect(() => {
     if (user && tab && !visibleIds.includes(tab)) setTab("overview");
@@ -133,11 +133,15 @@ export default function AdminPanel() {
     });
   };
 
+  const itemLabel = (item) => t(`admin.nav.${item.id}`);
+  const sectionLabel = (section) => t(`admin.section.${section.id}`);
+  const sectionShort = (section) => t(`admin.sectionShort.${section.id}`);
+
   const itemButton = (item, compact) => {
     const Icon = ICONS[item.id] || Gauge;
     const current = tab === item.id;
     const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
-    const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.id === "mark" ? t("nav.markAttendance") : item.label;
+    const label = itemLabel(item);
     return (
       <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={label}
         aria-current={current ? "page" : undefined}
@@ -160,7 +164,7 @@ export default function AdminPanel() {
           <nav className="flex-1 overflow-y-auto py-3">
             {sections.map(section => (
               <div key={section.id} className="mb-3" data-testid={`admin-section-${section.id}`}>
-                {!collapsed && <div className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{section.label}</div>}
+                {!collapsed && <div className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{sectionLabel(section)}</div>}
                 <div className={`flex flex-col ${collapsed ? "px-1.5 gap-1" : "px-2 gap-0.5"}`}>
                   {section.items.map(item => itemButton(item, collapsed))}
                 </div>
@@ -169,7 +173,7 @@ export default function AdminPanel() {
           </nav>
           <button type="button" onClick={toggleCollapsed} data-testid="admin-nav-collapse"
             className="border-t border-border px-3 min-h-11 text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-2">
-            {collapsed ? <CaretRight size={14} weight="bold"/> : <><CaretLeft size={14} weight="bold"/> Collapse</>}
+            {collapsed ? <CaretRight size={14} weight="bold"/> : <><CaretLeft size={14} weight="bold"/> {t("admin.collapse")}</>}
           </button>
         </aside>
 
@@ -178,17 +182,17 @@ export default function AdminPanel() {
             <div className="flex items-end justify-between gap-4 flex-wrap">
               <div className="min-w-0">
                 <div className="label-overline" data-testid="admin-overline">
-                  {isAdmin ? "Employee Management Console" : "Team Console"}
+                  {isAdmin ? t("admin.console") : t("admin.teamConsole")}
                 </div>
                 <h1 className="page-title">
-                  {(active?.id === "anomalies" ? t("nav.anomalies") : active?.id === "audit" ? t("nav.audit") : active?.id === "mark" ? t("nav.markAttendance") : active?.label) || (isAdmin ? "Master Panel" : `${user?.name?.split(" ")[0]}'s Team`)}
+                  {(active ? itemLabel(active) : null) || (isAdmin ? t("admin.masterPanel") : t("admin.teamOf", { name: user?.name?.split(" ")[0] }))}
                 </h1>
                 {active && (
-                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{active.section.label} · {active.id === "anomalies" ? t("nav.anomalies") : active.id === "audit" ? t("nav.audit") : active.id === "mark" ? t("nav.markAttendance") : active.label}</p>
+                  <p className="text-xs text-muted-foreground mt-2" data-testid="admin-breadcrumb">{sectionLabel(active.section)} · {itemLabel(active)}</p>
                 )}
                 {!isAdmin && (
                   <p className="text-xs text-muted-foreground mt-2 max-w-md">
-                    You are seeing only the people you cover — your reportees plus your assigned branches and departments.
+                    {t("admin.scopeHelp")}
                   </p>
                 )}
               </div>
@@ -197,45 +201,44 @@ export default function AdminPanel() {
             <GeofenceAlerts onShowMap={() => openTab("live")}/>
 
             <div className="mt-6">
-              {tab === "overview" && <OverviewTab/>}
-              {tab === "live" && <LiveTab/>}
-              {tab === "mark" && <MarkAttendanceTab/>}
-              {tab === "team" && <TeamTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
-              {tab === "timings" && <TimingsTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
-              {tab === "leave" && <LeaveTab isAdmin={isAdmin} currentUserId={user?.user_id} onDecided={refreshPending}/>}
-              {tab === "calendar" && <CalendarTab isAdmin/>}
-              {tab === "notices" && <NoticesTab/>}
-              {tab === "documents" && <DocumentsTab isAdmin={isAdmin}/>}
-              {tab === "chats" && isAdmin && <ChatsTab/>}
-              {tab === "branches" && isAdmin && <BranchesTab/>}
-              {tab === "alerts" && <AlertsTab/>}
-              {tab === "anomalies" && <AnomaliesTab onAcked={refreshPending}/>}
-              {tab === "corrections" && <CorrectionsTab currentUserId={user?.user_id} onChange={refreshPending}/>}
-              {tab === "selfies" && <SelfiesTab/>}
-              {tab === "settings" && isAdmin && <SettingsTab/>}
-              {tab === "org" && isAdmin && <OrgTab/>}
-              {tab === "activity" && isAdmin && <ActivityTab/>}
-              {tab === "audit" && isAdmin && <AuditLogTab/>}
-              {tab === "payroll" && isAdmin && <PayrollTab/>}
+              {currentTab === "overview" && <OverviewTab/>}
+              {currentTab === "live" && <LiveTab/>}
+              {currentTab === "mark" && <MarkAttendanceTab/>}
+              {currentTab === "team" && <TeamTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
+              {currentTab === "timings" && <TimingsTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
+              {currentTab === "leave" && <LeaveTab isAdmin={isAdmin} currentUserId={user?.user_id} onDecided={refreshPending}/>}
+              {currentTab === "calendar" && <CalendarTab isAdmin/>}
+              {currentTab === "notices" && <NoticesTab/>}
+              {currentTab === "documents" && <DocumentsTab isAdmin={isAdmin}/>}
+              {currentTab === "chats" && isAdmin && <ChatsTab/>}
+              {currentTab === "branches" && isAdmin && <BranchesTab/>}
+              {currentTab === "alerts" && <AlertsTab/>}
+              {currentTab === "anomalies" && <AnomaliesTab onAcked={refreshPending}/>}
+              {currentTab === "corrections" && <CorrectionsTab currentUserId={user?.user_id} onChange={refreshPending}/>}
+              {currentTab === "settings" && isAdmin && <SettingsTab/>}
+              {currentTab === "org" && isAdmin && <OrgTab/>}
+              {currentTab === "activity" && isAdmin && <ActivityTab/>}
+              {currentTab === "audit" && isAdmin && <AuditLogTab/>}
+              {currentTab === "payroll" && isAdmin && <PayrollTab/>}
             </div>
           </div>
         </main>
       </div>
 
       {mobileSection && (
-        <button type="button" className="lg:hidden fixed inset-0 z-40 bg-black/30" aria-label="Close menu" onClick={() => setMobileSection(null)}/>
+        <button type="button" className="lg:hidden fixed inset-0 z-40 bg-black/30" aria-label={t("admin.closeMenu")} onClick={() => setMobileSection(null)}/>
       )}
       {mobileSection && (
         <div className="lg:hidden fixed inset-x-0 z-50 border-t border-border bg-card max-h-[60vh] overflow-y-auto shadow-[0_-12px_30px_rgba(13,13,18,0.08)]" style={{ bottom: "calc(3.75rem + env(safe-area-inset-bottom))" }} data-testid="admin-mobile-drawer">
           {sections.filter(section => section.id === mobileSection).map(section => (
             <div key={section.id} className="p-3">
-              <div className="label-overline mb-2">{section.label}</div>
+              <div className="label-overline mb-2">{sectionLabel(section)}</div>
               <div className="grid grid-cols-2 gap-2">
                 {section.items.map(item => {
                   const Icon = ICONS[item.id] || Gauge;
                   const current = tab === item.id;
                   const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
-                  const label = item.id === "anomalies" ? t("nav.anomalies") : item.id === "audit" ? t("nav.audit") : item.id === "mark" ? t("nav.markAttendance") : item.label;
+                  const label = itemLabel(item);
                   return (
                     <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`mobile-tab-${item.id}`}
                       aria-current={current ? "page" : undefined}
@@ -252,7 +255,7 @@ export default function AdminPanel() {
         </div>
       )}
 
-      <nav className="admin-mobile-bar lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card grid" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} data-testid="admin-mobile-bar" aria-label="Console sections">
+      <nav className="admin-mobile-bar lg:hidden fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card grid" style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }} data-testid="admin-mobile-bar" aria-label={t("admin.sections")}>
         {sections.map(section => {
           const Icon = SECTION_ICONS[section.id] || Gauge;
           const current = active?.section.id === section.id;
@@ -267,7 +270,7 @@ export default function AdminPanel() {
               aria-expanded={section.items.length > 1 ? mobileSection === section.id : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 px-1 ${current ? "text-foreground" : "text-muted-foreground"}`}>
               <Icon size={18} weight={current ? "fill" : "bold"}/>
-              <span className="max-w-full px-0.5 text-center leading-tight">{section.short || section.label}</span>
+              <span className="max-w-full px-0.5 text-center leading-tight">{sectionShort(section)}</span>
               {pending && <span className="absolute top-1.5 right-[18%] w-2 h-2 rounded-full bg-danger"/>}
             </button>
           );

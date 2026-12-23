@@ -57,7 +57,7 @@ APP_PATHS = frozenset({
 })
 ADMIN_TABS = frozenset({
     "overview", "live", "team", "timings", "leave", "calendar", "notices",
-    "documents", "alerts", "corrections", "selfies", "branches", "org", "activity",
+    "documents", "alerts", "corrections", "branches", "org", "activity",
     "settings", "payroll",
 })
 
