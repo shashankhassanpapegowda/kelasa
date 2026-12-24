@@ -4391,6 +4391,8 @@ async def admin_anomalies(
         filt["status"] = status
     if branch:
         filt["$and"] = filt.get("$and", []) + [{"$or": [{"site": branch}, {"details.branch_name": branch}, {"details.sites": branch}]}]
+    from_date = (from_date or "").strip() or None
+    to_date = (to_date or "").strip() or None
     if from_date or to_date:
         rng = {}
         if from_date:
@@ -4398,7 +4400,7 @@ async def admin_anomalies(
         if to_date:
             rng["$lte"] = to_date
         filt["date"] = rng
-    docs = await db.anomaly_alerts.find(filt, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    docs = await db.anomaly_alerts.find(filt, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(1000)
     items = [anomalies.public_alert(d) for d in docs]
     open_count = sum(1 for item in items if item["status"] == "open")
     return {

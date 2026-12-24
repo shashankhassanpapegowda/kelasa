@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { anomalyDetailLine, anomalyStatusKey, anomalyTypeKey } from "@/lib/anomalies.mjs";
+import {
+  anomalyDetailLine, anomalyQueryParams, anomalyStatusKey, anomalyTypeKey,
+  clearAnomalyDates, defaultAnomalyFilters, hasAnomalyDateFilter,
+} from "@/lib/anomalies.mjs";
 import { ShieldWarning } from "@phosphor-icons/react";
 
-const today = () => new Date().toLocaleDateString("en-CA");
 const inputCls = "bg-background border border-border px-3 py-2 text-sm min-h-11 w-full";
 
 export default function AnomaliesTab({ onAcked }) {
@@ -14,11 +16,10 @@ export default function AnomaliesTab({ onAcked }) {
   const [rules, setRules] = useState(null);
   const [branches, setBranches] = useState([]);
   const [busy, setBusy] = useState("");
-  const [f, setF] = useState({ type: "", status: "open", branch: "", from: today(), to: today() });
+  const [f, setF] = useState(defaultAnomalyFilters);
 
   const load = () => {
-    const params = Object.fromEntries(Object.entries(f).filter(([, v]) => v));
-    api.get("/admin/anomalies", { params })
+    api.get("/admin/anomalies", { params: anomalyQueryParams(f) })
       .then((r) => { setItems(r.data.items || []); setRules(r.data.rules || null); })
       .catch(() => toast.error(t("anomaly.loadFail")));
   };
@@ -81,8 +82,17 @@ export default function AnomaliesTab({ onAcked }) {
           <option value="">{t("anomaly.allBranches")}</option>
           {branches.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
-        <input type="date" value={f.from} max={f.to || undefined} onChange={set("from")} className={inputCls} data-testid="anomalies-from"/>
-        <input type="date" value={f.to} min={f.from || undefined} onChange={set("to")} className={inputCls} data-testid="anomalies-to"/>
+        <input type="date" value={f.from} max={f.to || undefined} onChange={set("from")} className={inputCls}
+          aria-label={t("anomaly.from")} data-testid="anomalies-from"/>
+        <input type="date" value={f.to} min={f.from || undefined} onChange={set("to")} className={inputCls}
+          aria-label={t("anomaly.to")} data-testid="anomalies-to"/>
+        {hasAnomalyDateFilter(f) && (
+          <button type="button" onClick={() => setF(clearAnomalyDates(f))}
+            className="min-h-11 px-3 border border-border text-sm hover:bg-secondary w-full"
+            data-testid="anomalies-clear-dates">
+            {t("anomaly.clearDates")}
+          </button>
+        )}
       </div>
       <div className="stack-wrap overflow-x-auto">
         <table className="stack-table w-full text-sm">
