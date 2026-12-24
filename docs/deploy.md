@@ -12,6 +12,6 @@ Do not deploy a `build/` that failed this check.
 
 Production TLS, the SPA, and `/api` reverse-proxy live in `deploy/nginx/kelasa.conf`. That file turns `server_tokens` off and sets HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` (geolocation, camera, and microphone allowed for this origin), and a Content-Security-Policy that still allows the React app, the service worker, OpenStreetMap/Carto tiles, Google Fonts, Leaflet CSS, webcam/selfie capture, and `wss:` on this origin for call signaling.
 
-`/api/calls/ws` is proxied with WebSocket upgrade headers. After installing a new config, reload nginx.
+`/api/calls/ws` is proxied with WebSocket upgrade headers. After installing a new config, reload nginx. The browser sends a JSON ping about every 25 seconds and reconnects with backoff if the socket drops. An active call stays up for a short grace period (`CALL_DISCONNECT_GRACE_SECONDS`, default 20) so a mobile network blip does not hang up media that is still flowing peer-to-peer.
 
 Optional TURN for calls: set `TURN_URLS` (comma-separated), `TURN_USERNAME`, and `TURN_CREDENTIAL` on the API process. Without them the app uses public STUN only. Never commit TURN secrets.

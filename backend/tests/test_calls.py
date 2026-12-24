@@ -256,3 +256,66 @@ def test_must_change_password_cannot_open_signaling(api):
         assert err["code"] == "unauthorized"
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+def test_websocket_ping_pong(api):
+    with api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_a")) as ws:
+        ready = ws.receive_json()
+        assert ready["type"] == "ready"
+        ws.send_json({"type": "ping"})
+        pong = ws.receive_json()
+        assert pong["type"] == "pong"
+
+
+def test_active_call_survives_brief_signaling_drop(api, monkeypatch):
+    monkeypatch.setenv("CALL_DISCONNECT_GRACE_SECONDS", "2")
+    callee_cm = api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_b"))
+    caller_cm = api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_a"))
+    caller = caller_cm.__enter__()
+    callee = callee_cm.__enter__()
+    try:
+        caller.receive_json()
+        callee.receive_json()
+        caller.send_json({"type": "call.invite", "to_user_id": "call_b", "media": "audio"})
+        incoming = _recv_until(callee, "call.incoming")
+        callee.send_json({"type": "call.accept", "call_id": incoming["call_id"]})
+        _recv_until(caller, "call.accepted")
+        _recv_until(callee, "call.accepted")
+        caller_cm.__exit__(None, None, None)
+        caller_cm = api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_a"))
+        caller = caller_cm.__enter__()
+        ready = caller.receive_json()
+        assert ready["type"] == "ready"
+        replayed = _recv_until(caller, "call.accepted")
+        assert replayed["call_id"] == incoming["call_id"]
+        caller.send_json({"type": "webrtc.ice", "call_id": incoming["call_id"], "candidate": {"candidate": "candidate:1"}})
+        relayed = _recv_until(callee, "webrtc.ice")
+        assert relayed["candidate"]["candidate"] == "candidate:1"
+        caller.send_json({"type": "call.hangup", "call_id": incoming["call_id"]})
+        _recv_until(callee, "call.ended")
+    finally:
+        try:
+            caller_cm.__exit__(None, None, None)
+        except Exception:
+            pass
+        try:
+            callee_cm.__exit__(None, None, None)
+        except Exception:
+            pass
+
+
+def test_active_call_ends_after_disconnect_grace(api, monkeypatch):
+    monkeypatch.setenv("CALL_DISCONNECT_GRACE_SECONDS", "0.2")
+    with api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_b")) as callee:
+        caller_cm = api.websocket_connect("/api/calls/ws", headers=_headers("tok_call_a"))
+        caller = caller_cm.__enter__()
+        caller.receive_json()
+        callee.receive_json()
+        caller.send_json({"type": "call.invite", "to_user_id": "call_b", "media": "video"})
+        incoming = _recv_until(callee, "call.incoming")
+        callee.send_json({"type": "call.accept", "call_id": incoming["call_id"]})
+        _recv_until(caller, "call.accepted")
+        _recv_until(callee, "call.accepted")
+        caller_cm.__exit__(None, None, None)
+        ended = _recv_until(callee, "call.ended")
+        assert ended["reason"] == "peer_disconnected"

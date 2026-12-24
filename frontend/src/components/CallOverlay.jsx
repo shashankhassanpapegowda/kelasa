@@ -1,7 +1,7 @@
-import { Lock, Microphone, MicrophoneSlash, Phone, PhoneDisconnect, VideoCamera, VideoCameraSlash } from "@phosphor-icons/react";
+import { CameraRotate, Lock, Microphone, MicrophoneSlash, Phone, PhoneDisconnect, VideoCamera, VideoCameraSlash } from "@phosphor-icons/react";
 import AuthPhoto from "@/components/AuthPhoto";
 import { useI18n } from "@/lib/i18n";
-import { formatCallDuration, initials, mediaLabelKey } from "@/lib/calls.mjs";
+import { formatCallDuration, initials, mediaLabelKey, shouldMirrorLocalPreview } from "@/lib/calls.mjs";
 import CallQualityPicker from "@/components/CallQualityPicker";
 import { useState } from "react";
 
@@ -83,21 +83,26 @@ export function OutgoingCallOverlay({ outgoing, onCancel, quality, onQualityChan
 }
 
 export function ActiveCallOverlay({
-  active, duration, muted, cameraOff, error, safety,
+  active, duration, muted, cameraOff, facingMode, switchingCamera, error, safety,
+  connectionKey, needsAudioTap,
   localVideoRef, remoteVideoRef, remoteAudioRef,
-  onToggleMute, onToggleCamera, onHangup,
+  onToggleMute, onToggleCamera, onSwitchCamera, onEnableAudio, onHangup,
   quality, onQualityChange,
 }) {
   const { t } = useI18n();
   const [qualityOpen, setQualityOpen] = useState(false);
   if (!active) return null;
   const video = active.media === "video";
+  const mirrorLocal = shouldMirrorLocalPreview(facingMode);
   return (
     <div className="fixed inset-0 z-[80] bg-black text-white flex flex-col" data-testid="active-call-overlay" role="dialog" aria-modal="true">
       <div className="px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="font-medium truncate" data-testid="active-call-name">{active.peer_name || t("dir.unnamed")}</div>
-          <div className="text-xs text-white/70" data-testid="active-call-timer">{formatCallDuration(duration)}</div>
+          <div className="text-xs text-white/70 flex items-center gap-2">
+            <span data-testid="active-call-timer">{formatCallDuration(duration)}</span>
+            <span data-testid="call-connection-status">{t(connectionKey || "call.connecting")}</span>
+          </div>
         </div>
         <div className="text-[11px] inline-flex items-center gap-1 bg-white/10 px-2 py-1" data-testid="active-e2ee" title={safety || t("call.e2ee")}>
           <Lock size={12} weight="fill"/> {t("call.e2ee")}
@@ -106,20 +111,37 @@ export function ActiveCallOverlay({
       </div>
       <div className="relative flex-1 bg-neutral-900">
         {video ? (
-          <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" data-testid="remote-video"/>
+          <video ref={remoteVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" data-testid="remote-video"/>
         ) : (
           <div className="absolute inset-0 grid place-items-center">
             <Avatar path={active.peer_avatar} name={active.peer_name} size="w-28 h-28"/>
           </div>
         )}
-        <audio ref={remoteAudioRef} autoPlay className="hidden"/>
+        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" data-testid="remote-audio"/>
         {video && (
-          <video ref={localVideoRef} autoPlay playsInline muted className="absolute right-3 bottom-3 w-24 sm:w-32 aspect-[3/4] object-cover border border-white/30 bg-black" data-testid="local-video"/>
+          <video
+            ref={localVideoRef}
+            autoPlay
+            playsInline
+            muted
+            className={`absolute right-3 bottom-3 w-24 sm:w-32 aspect-[3/4] object-cover border border-white/30 bg-black ${mirrorLocal ? "scale-x-[-1]" : ""}`}
+            data-testid="local-video"
+          />
         )}
         {error && (
           <div className="absolute inset-x-4 top-4 bg-black/70 border border-white/20 p-3 text-sm" data-testid="call-error">
             {error}
           </div>
+        )}
+        {needsAudioTap && (
+          <button
+            type="button"
+            onClick={onEnableAudio}
+            className="absolute inset-x-4 bottom-4 bg-white text-black px-3 py-3 text-sm"
+            data-testid="call-enable-audio"
+          >
+            {t("call.enableAudio")}
+          </button>
         )}
       </div>
       <div className="px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-3">
@@ -134,13 +156,26 @@ export function ActiveCallOverlay({
             />
           </div>
         )}
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex items-center justify-center gap-3 flex-wrap">
           <button type="button" onClick={onToggleMute} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-mute" title={muted ? t("call.unmute") : t("call.mute")}>
             {muted ? <MicrophoneSlash size={20} weight="bold"/> : <Microphone size={20} weight="bold"/>}
           </button>
           {video && (
             <button type="button" onClick={onToggleCamera} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-camera" title={cameraOff ? t("call.cameraOn") : t("call.cameraOff")}>
               {cameraOff ? <VideoCameraSlash size={20} weight="bold"/> : <VideoCamera size={20} weight="bold"/>}
+            </button>
+          )}
+          {video && !cameraOff && (
+            <button
+              type="button"
+              onClick={onSwitchCamera}
+              disabled={switchingCamera}
+              className="w-12 h-12 rounded-full bg-white/10 grid place-items-center disabled:opacity-40"
+              data-testid="call-switch-camera"
+              title={t("call.switchCamera")}
+              aria-label={t("call.switchCamera")}
+            >
+              <CameraRotate size={20} weight="bold"/>
             </button>
           )}
           <button
