@@ -18,6 +18,7 @@ import MarkAttendancePage from "@/pages/MarkAttendancePage";
 import SetupGate from "@/components/RequiredSetup";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { OfflinePunchProvider } from "@/lib/offlinePunch";
+import { CallProvider } from "@/lib/CallProvider";
 
 const isManager = (user) => user?.role === "admin" || user?.role === "sub_admin";
 const canMarkAttendance = (user) => user?.role === "employee" && !!user?.can_mark_proxy_attendance;
@@ -89,6 +90,7 @@ export default function App() {
         <BrowserRouter>
           <AuthProvider>
             <OfflinePunchProvider>
+              <CallProvider>
               <AppRouter/>
               <Toaster
                 position="top-center"
@@ -97,6 +99,7 @@ export default function App() {
                 offset="calc(env(safe-area-inset-top) + 12px)"
                 mobileOffset={{ top: "calc(env(safe-area-inset-top) + 12px)" }}
               />
+              </CallProvider>
             </OfflinePunchProvider>
           </AuthProvider>
         </BrowserRouter>
