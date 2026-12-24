@@ -33,6 +33,13 @@ MAX_SIGNAL_BYTES = 64 * 1024
 DEFAULT_STUN = "stun:stun.l.google.com:19302"
 HISTORY_LIMIT = 50
 
+
+def disconnect_grace_seconds() -> float:
+    try:
+        return float(os.environ.get("CALL_DISCONNECT_GRACE_SECONDS", "20"))
+    except (TypeError, ValueError):
+        return 20.0
+
 MEDIA_KINDS = {"audio", "video"}
 CLIENT_TYPES = {
     "call.invite",
@@ -52,6 +59,7 @@ CLIENT_TYPES = {
 _connections: dict[str, set] = {}
 _calls: dict[str, dict] = {}
 _user_call: dict[str, str] = {}
+_disconnect_tasks: dict[str, asyncio.Task] = {}
 _lock = asyncio.Lock()
 
 
@@ -79,9 +87,13 @@ def reset_state():
         task = call.get("timeout_task")
         if task and not task.done():
             task.cancel()
+    for task in list(_disconnect_tasks.values()):
+        if task and not task.done():
+            task.cancel()
     _connections.clear()
     _calls.clear()
     _user_call.clear()
+    _disconnect_tasks.clear()
 
 
 def ice_servers() -> dict:
@@ -183,9 +195,35 @@ async def signaling_socket(websocket: WebSocket):
         await unregister(user_id, websocket)
 
 
+def _cancel_disconnect_task(user_id: str):
+    task = _disconnect_tasks.pop(user_id, None)
+    if task and not task.done():
+        task.cancel()
+
+
 async def register(user_id: str, websocket: WebSocket):
     async with _lock:
         _connections.setdefault(user_id, set()).add(websocket)
+        _cancel_disconnect_task(user_id)
+
+
+async def _finish_after_disconnect(user_id: str, call_id: str):
+    try:
+        await asyncio.sleep(disconnect_grace_seconds())
+    except asyncio.CancelledError:
+        return
+    if _connections.get(user_id):
+        return
+    call = _calls.get(call_id)
+    if not call or _user_call.get(user_id) != call_id:
+        return
+    if call["state"] == "ringing":
+        if user_id == call["caller_id"]:
+            await finish_call(call_id, "cancelled", "caller_disconnected")
+        else:
+            await finish_call(call_id, "missed", "callee_disconnected")
+    elif call["state"] == "active":
+        await finish_call(call_id, "answered", "peer_disconnected")
 
 
 async def unregister(user_id: str, websocket: WebSocket):
@@ -197,17 +235,11 @@ async def unregister(user_id: str, websocket: WebSocket):
             if not sockets:
                 _connections.pop(user_id, None)
                 drop_call_id = _user_call.get(user_id)
-    if drop_call_id:
-        call = _calls.get(drop_call_id)
-        if not call:
-            return
-        if call["state"] == "ringing":
-            if user_id == call["caller_id"]:
-                await finish_call(drop_call_id, "cancelled", "caller_disconnected")
-            else:
-                await finish_call(drop_call_id, "missed", "callee_disconnected")
-        elif call["state"] == "active":
-            await finish_call(drop_call_id, "answered", "peer_disconnected")
+                if drop_call_id:
+                    _cancel_disconnect_task(user_id)
+                    _disconnect_tasks[user_id] = asyncio.create_task(
+                        _finish_after_disconnect(user_id, drop_call_id)
+                    )
 
 
 async def replay_pending(user_id: str, websocket: WebSocket):
@@ -399,6 +431,8 @@ async def finish_call(call_id: str, status: str, reason: str):
             return
         _user_call.pop(call["caller_id"], None)
         _user_call.pop(call["callee_id"], None)
+        _cancel_disconnect_task(call["caller_id"])
+        _cancel_disconnect_task(call["callee_id"])
         task = call.get("timeout_task")
         if task and not task.done():
             task.cancel()

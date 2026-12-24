@@ -99,25 +99,122 @@ export function audioConstraints(quality) {
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
-    channelCount: 1,
-    sampleRate: preset.id === "low" ? 16000 : 48000,
+    channelCount: { ideal: 1 },
+    sampleRate: { ideal: preset.id === "low" ? 16000 : 48000 },
   };
 }
 
-export function videoConstraints(quality) {
+export function videoConstraints(quality, facingMode) {
   const preset = videoQualityPreset(quality);
-  return {
+  const constraints = {
     width: { ideal: preset.width },
     height: { ideal: preset.height },
-    frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+    frameRate: { ideal: preset.frameRate },
+  };
+  if (facingMode) constraints.facingMode = { ideal: facingMode };
+  return constraints;
+}
+
+export function mediaConstraints(media, audioQuality, videoQuality, facingMode = "user") {
+  return {
+    audio: audioConstraints(audioQuality),
+    video: media === "video" ? videoConstraints(videoQuality, facingMode) : false,
   };
 }
 
-export function mediaConstraints(media, audioQuality, videoQuality) {
+export function fallbackMediaConstraints(media, facingMode = "user") {
   return {
-    audio: audioConstraints(audioQuality),
-    video: media === "video" ? videoConstraints(videoQuality) : false,
+    audio: true,
+    video: media === "video" ? { facingMode: { ideal: facingMode || "user" } } : false,
   };
+}
+
+export function nextFacingMode(current) {
+  return current === "environment" ? "user" : "environment";
+}
+
+export function shouldMirrorLocalPreview(facingMode) {
+  return facingMode !== "environment";
+}
+
+export function reconnectDelayMs(attempt) {
+  const n = Math.max(0, Math.floor(Number(attempt) || 0));
+  return Math.min(15000, 1000 * (2 ** n));
+}
+
+export function connectionStatusKey(iceState, connectionState) {
+  const ice = String(iceState || "");
+  const conn = String(connectionState || "");
+  if (ice === "failed" || conn === "failed" || ice === "disconnected" || conn === "disconnected") {
+    return "call.reconnecting";
+  }
+  if (ice === "connected" || ice === "completed" || conn === "connected") {
+    return "call.connected";
+  }
+  return "call.connecting";
+}
+
+export function iceCandidateNeedsQueue(pc) {
+  return !pc || !pc.remoteDescription;
+}
+
+export function mergeRemoteTrack(stream, track, inboundStream) {
+  const MediaStreamCtor = typeof MediaStream === "function" ? MediaStream : null;
+  const next = stream || (MediaStreamCtor ? new MediaStreamCtor() : { tracks: [], getTracks() { return this.tracks; }, addTrack(item) { this.tracks.push(item); } });
+  const existing = () => (next.getTracks ? next.getTracks() : next.tracks || []);
+  const add = (item) => {
+    if (!item) return;
+    if (existing().some(row => row === item || (row.id && item.id && row.id === item.id))) return;
+    next.addTrack(item);
+  };
+  if (inboundStream?.getTracks) inboundStream.getTracks().forEach(add);
+  add(track);
+  return next;
+}
+
+export function bindStreamToElement(element, stream, { muted } = {}) {
+  if (!element) return false;
+  if (element.srcObject !== stream) element.srcObject = stream || null;
+  if (typeof muted === "boolean") element.muted = muted;
+  try { element.autoplay = true; } catch { /* some engines freeze this */ }
+  try { element.playsInline = true; } catch { /* ignore */ }
+  if (element.setAttribute) {
+    element.setAttribute("autoplay", "");
+    element.setAttribute("playsinline", "");
+    element.setAttribute("webkit-playsinline", "");
+  }
+  return true;
+}
+
+export async function playMediaElement(element) {
+  if (!element?.play) return true;
+  try {
+    await element.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function findVideoSender(pc, track) {
+  const senders = pc?.getSenders?.() || [];
+  return senders.find(sender => sender.track && track && sender.track === track)
+    || senders.find(sender => sender.track?.kind === "video")
+    || senders.find(sender => !sender.track)
+    || null;
+}
+
+export async function replaceLocalVideoTrack({ pc, stream, oldTrack, newTrack } = {}) {
+  const sender = findVideoSender(pc, oldTrack);
+  if (sender?.replaceTrack && newTrack) await sender.replaceTrack(newTrack);
+  if (stream && oldTrack) {
+    try { stream.removeTrack(oldTrack); } catch { /* already removed */ }
+  }
+  if (stream && newTrack) {
+    const present = stream.getTracks?.().some(row => row === newTrack || (row.id && newTrack.id && row.id === newTrack.id));
+    if (!present) stream.addTrack(newTrack);
+  }
+  return sender;
 }
 
 export function senderMaxBitrate(kind, audioQuality, videoQuality) {
@@ -151,29 +248,32 @@ export function saveCallQuality(quality, storage) {
 
 export async function setSenderMaxBitrate(sender, maxBitrate) {
   if (!sender?.getParameters || !sender?.setParameters || !maxBitrate) return false;
-  const params = sender.getParameters() || {};
-  const encodings = params.encodings && params.encodings.length ? params.encodings.map(row => ({ ...row })) : [{}];
-  encodings[0] = { ...encodings[0], maxBitrate };
-  params.encodings = encodings;
-  await sender.setParameters(params);
-  return true;
+  try {
+    const params = sender.getParameters() || {};
+    if (!params.encodings || !params.encodings.length) return false;
+    const encodings = params.encodings.map(row => ({ ...row }));
+    encodings[0] = { ...encodings[0], maxBitrate };
+    params.encodings = encodings;
+    await sender.setParameters(params);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export async function applyCallQuality({ pc, stream, audioQuality, videoQuality } = {}) {
+export async function applyCallQuality({ pc, stream, audioQuality, videoQuality, facingMode } = {}) {
   const audioTrack = stream?.getAudioTracks?.()[0];
   const videoTrack = stream?.getVideoTracks?.()[0];
   if (audioTrack?.applyConstraints) {
     try { await audioTrack.applyConstraints(audioConstraints(audioQuality)); } catch { /* device may ignore audio caps */ }
   }
   if (videoTrack?.applyConstraints) {
-    try { await videoTrack.applyConstraints(videoConstraints(videoQuality)); } catch { /* keep the current camera mode */ }
+    try { await videoTrack.applyConstraints(videoConstraints(videoQuality, facingMode)); } catch { /* keep the current camera mode */ }
   }
   if (!pc?.getSenders) return;
   for (const sender of pc.getSenders()) {
     const kind = sender.track?.kind;
     if (kind !== "audio" && kind !== "video") continue;
-    try {
-      await setSenderMaxBitrate(sender, senderMaxBitrate(kind, audioQuality, videoQuality));
-    } catch { /* encodings may not exist until negotiation finishes */ }
+    await setSenderMaxBitrate(sender, senderMaxBitrate(kind, audioQuality, videoQuality));
   }
 }
