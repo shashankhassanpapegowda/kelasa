@@ -15,11 +15,17 @@ const monthName = (ym, locale) => {
 export default function SalaryPage() {
   const { t, locale } = useI18n();
   const [data, setData] = useState({ payslips: [], structure: null });
+  const [bank, setBank] = useState(null);
   const [fy, setFy] = useState(String(new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1));
   const [queryFor, setQueryFor] = useState(null);
   const [message, setMessage] = useState("");
 
-  const load = () => api.get("/me/payslips").then(r => setData(r.data)).catch(() => toast.error(t("salary.loadFail")));
+  const load = () => {
+    api.get("/me/payslips").then(r => setData(r.data)).catch(() => {
+      api.get("/me/payslip-hub").then(r => setData({ payslips: r.data.payslips || [], structure: null })).catch(() => toast.error(t("salary.loadFail")));
+    });
+    api.get("/me/payslip-hub").then(r => setBank(r.data.bank || null)).catch(() => setBank(null));
+  };
   useEffect(() => { load(); }, []);
 
   const download = async (line) => {
@@ -58,8 +64,21 @@ export default function SalaryPage() {
       <main className="flex-1 px-4 sm:px-6 py-6 space-y-6 max-w-3xl">
         <div>
           <div className="label-overline">{t("salary.overline")}</div>
-          <h1 className="page-title">{t("salary.title")}</h1>
+          <h1 className="page-title">{t("hub.payslipsTitle")}</h1>
         </div>
+        <section className="border border-border bg-card p-4" data-testid="payslip-bank-status">
+          <div className="label-overline mb-2">{t("hub.bankStatus")}</div>
+          {bank?.status === "saved" ? (
+            <div className="text-sm">
+              <div data-testid="payslip-bank-masked">{bank.account_masked}</div>
+              <div className="text-xs text-muted-foreground mt-1">{bank.bank_name || t("hub.bankSaved")}{bank.ifsc ? ` · ${bank.ifsc}` : ""}</div>
+            </div>
+          ) : bank?.status === "pending" ? (
+            <div className="text-sm" data-testid="payslip-bank-pending">{t("hub.bankPending")} {bank.pending_masked}</div>
+          ) : (
+            <div className="text-sm text-muted-foreground" data-testid="payslip-bank-missing">{t("hub.bankMissing")}</div>
+          )}
+        </section>
         <section className="border border-border bg-card p-4" data-testid="salary-structure">
           <div className="label-overline mb-2">{t("salary.structure")}</div>
           {data.structure ? (

@@ -52,12 +52,14 @@ export function VisitList({ visits = [], onOpenPhoto }) {
           )}
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium truncate">{v.place_name}</div>
-            <div className="text-xs text-muted-foreground">{purposeLabel(v, t)}</div>
+            {purposeLabel(v, t) && purposeLabel(v, t) !== v.place_name && !(v.quick && v.purpose === "other" && !v.purpose_text) && (
+              <div className="text-xs text-muted-foreground">{purposeLabel(v, t)}</div>
+            )}
             <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
               {v.visited_at ? new Date(v.visited_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) : ""}
               {v.accuracy != null ? ` · ${t("visit.accuracy", { m: Math.round(v.accuracy) })}` : ""}
             </div>
-            {v.note && <div className="text-xs mt-1 break-words">{v.note}</div>}
+            {v.note && v.note !== v.place_name && <div className="text-xs mt-1 break-words">{v.note}</div>}
           </div>
         </div>
       ))}
