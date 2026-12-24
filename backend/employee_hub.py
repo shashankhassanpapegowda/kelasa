@@ -95,13 +95,19 @@ def configure(deps: dict):
 
 
 async def ensure_indexes():
-    db = D["db"]
-    await db.notice_reads.create_index([("notice_id", 1), ("user_id", 1)], unique=True)
-    await db.notice_reads.create_index("user_id")
-    await db.visit_logs.create_index([("user_id", 1), ("date", -1)])
+    database = db()
+    await database.notice_reads.create_index([("notice_id", 1), ("user_id", 1)], unique=True)
+    await database.notice_reads.create_index("user_id")
+    await database.visit_logs.create_index([("user_id", 1), ("date", -1)])
 
 
 def db():
+    try:
+        import server
+        if getattr(server, "db", None) is not None:
+            return server.db
+    except Exception:
+        pass
     return D["db"]
 
 

@@ -3884,6 +3884,17 @@ async def acknowledge_announcement(announcement_id: str, user: dict = Depends(ge
             {"_id": 0, "read_at": 1},
         )
         read_at = (existing or {}).get("read_at") or now
+    try:
+        await db.notice_reads.update_one(
+            {"notice_id": announcement_id, "user_id": user["user_id"]},
+            {"$setOnInsert": {
+                "notice_id": announcement_id, "announcement_id": announcement_id,
+                "user_id": user["user_id"], "read_at": read_at,
+            }},
+            upsert=True,
+        )
+    except Exception:
+        logger.info("Could not write notice_reads for %s", announcement_id)
     return {"ok": True, "announcement_id": announcement_id, "read_at": read_at}
 
 @api_router.get("/admin/announcements/{announcement_id}/receipts")
@@ -3900,6 +3911,10 @@ async def announcement_receipts(announcement_id: str, user: dict = Depends(requi
             {"announcement_id": announcement_id}, {"_id": 0, "user_id": 1, "read_at": 1},
         ).to_list(5000)
     }
+    for rec in await db.notice_reads.find(
+        {"notice_id": announcement_id}, {"_id": 0, "user_id": 1, "read_at": 1},
+    ).to_list(5000):
+        reads.setdefault(rec["user_id"], rec.get("read_at"))
     read, unread = [], []
     for person in targets:
         row = {"user_id": person["user_id"], "name": person.get("name"), "site": person.get("site")}
@@ -6811,6 +6826,9 @@ configure_payroll(
     push_user=spawn_user_push, put_object=put_object, get_object=get_object,
 )
 app.include_router(payroll_router)
+from admin_tools import router as admin_tools_router, configure_admin_tools, ensure_admin_tool_indexes
+configure_admin_tools(get_current_user=get_current_user, database=db, log_activity=log_activity)
+app.include_router(admin_tools_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -6865,6 +6883,7 @@ async def startup():
     from payroll_api import ensure_payroll_indexes
     await ensure_payroll_indexes(db)
     await employee_hub.ensure_indexes()
+    await ensure_admin_tool_indexes(db)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

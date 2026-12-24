@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n";
 
 const ROLE_LABEL = { admin: "ADMIN", sub_admin: "SUB-ADMIN", employee: "EMPLOYEE" };
 
-export default function TeamTab({ isAdmin, currentUserId }) {
+export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFocused }) {
   const { t } = useI18n();
   const [employees, setEmployees] = useState([]);
   const [org, setOrg] = useState({ departments: [], sites: [], managers: [] });
@@ -35,6 +35,14 @@ export default function TeamTab({ isAdmin, currentUserId }) {
   };
 
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (!focusEmployeeId || employees.length === 0) return;
+    const match = employees.find(emp => emp.user_id === focusEmployeeId);
+    if (match) {
+      setEditing(match);
+      onFocused?.();
+    }
+  }, [focusEmployeeId, employees, onFocused]);
 
   const filtered = useMemo(() => employees.filter(e => {
     const matchQ = !q || `${e.name} ${e.email} ${e.employee_code || ""} ${e.designation || ""}`.toLowerCase().includes(q.toLowerCase());
