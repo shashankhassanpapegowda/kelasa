@@ -830,6 +830,15 @@ const en = {
   "call.statusDeclined": "Declined",
   "call.statusCancelled": "Cancelled",
   "call.statusUnknown": "Ended",
+  "call.quality": "Quality",
+  "call.audioQuality": "Audio quality",
+  "call.videoQuality": "Video quality",
+  "call.audioLow": "Low / Data Saver · ~24 kbps",
+  "call.audioStandard": "Standard · ~48 kbps",
+  "call.audioHigh": "High · ~96 kbps",
+  "call.videoLow": "Low / 360p · ~350 kbps",
+  "call.videoStandard": "Standard / 480p · ~800 kbps",
+  "call.videoHd": "HD / 720p · ~1.5 Mbps",
 };
 
 const kn = {
@@ -1660,6 +1669,15 @@ const kn = {
   "call.statusDeclined": "ನಿರಾಕರಿಸಲಾಗಿದೆ",
   "call.statusCancelled": "ರದ್ದಾಗಿದೆ",
   "call.statusUnknown": "ಮುಗಿದಿದೆ",
+  "call.quality": "ಗುಣಮಟ್ಟ",
+  "call.audioQuality": "ಆಡಿಯೋ ಗುಣಮಟ್ಟ",
+  "call.videoQuality": "ವೀಡಿಯೋ ಗುಣಮಟ್ಟ",
+  "call.audioLow": "ಕಡಿಮೆ / ಡೇಟಾ ಉಳಿತಾಯ · ~24 kbps",
+  "call.audioStandard": "ಸಾಮಾನ್ಯ · ~48 kbps",
+  "call.audioHigh": "ಹೆಚ್ಚು · ~96 kbps",
+  "call.videoLow": "ಕಡಿಮೆ / 360p · ~350 kbps",
+  "call.videoStandard": "ಸಾಮಾನ್ಯ / 480p · ~800 kbps",
+  "call.videoHd": "HD / 720p · ~1.5 Mbps",
 };
 
 const dictionaries = { en, kn };

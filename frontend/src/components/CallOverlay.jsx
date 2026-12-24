@@ -2,6 +2,8 @@ import { Lock, Microphone, MicrophoneSlash, Phone, PhoneDisconnect, VideoCamera,
 import AuthPhoto from "@/components/AuthPhoto";
 import { useI18n } from "@/lib/i18n";
 import { formatCallDuration, initials, mediaLabelKey } from "@/lib/calls.mjs";
+import CallQualityPicker from "@/components/CallQualityPicker";
+import { useState } from "react";
 
 function Avatar({ path, name, size = "w-20 h-20" }) {
   return (
@@ -13,7 +15,7 @@ function Avatar({ path, name, size = "w-20 h-20" }) {
   );
 }
 
-export function IncomingCallOverlay({ incoming, onAccept, onDecline }) {
+export function IncomingCallOverlay({ incoming, onAccept, onDecline, quality, onQualityChange }) {
   const { t } = useI18n();
   if (!incoming) return null;
   return (
@@ -25,6 +27,17 @@ export function IncomingCallOverlay({ incoming, onAccept, onDecline }) {
         <p className="mt-2 text-[11px] inline-flex items-center gap-1 text-ok-ink" data-testid="incoming-e2ee">
           <Lock size={12} weight="fill"/> {t("call.e2ee")}
         </p>
+        {quality && (
+          <div className="mt-3 flex justify-center">
+            <CallQualityPicker
+              audio={quality.audio}
+              video={quality.video}
+              onChange={onQualityChange}
+              compact
+              testid="incoming-quality"
+            />
+          </div>
+        )}
         <div className="mt-6 grid grid-cols-2 gap-3">
           <button type="button" onClick={onDecline} className="border border-border px-3 py-3 text-sm inline-flex items-center justify-center gap-2" data-testid="incoming-decline">
             <PhoneDisconnect size={16} weight="bold"/> {t("call.decline")}
@@ -38,7 +51,7 @@ export function IncomingCallOverlay({ incoming, onAccept, onDecline }) {
   );
 }
 
-export function OutgoingCallOverlay({ outgoing, onCancel }) {
+export function OutgoingCallOverlay({ outgoing, onCancel, quality, onQualityChange }) {
   const { t } = useI18n();
   if (!outgoing) return null;
   return (
@@ -50,6 +63,17 @@ export function OutgoingCallOverlay({ outgoing, onCancel }) {
         <p className="mt-2 text-[11px] inline-flex items-center gap-1 text-ok-ink">
           <Lock size={12} weight="fill"/> {t("call.e2ee")}
         </p>
+        {quality && (
+          <div className="mt-3 flex justify-center">
+            <CallQualityPicker
+              audio={quality.audio}
+              video={quality.video}
+              onChange={onQualityChange}
+              compact
+              testid="outgoing-quality"
+            />
+          </div>
+        )}
         <button type="button" onClick={onCancel} className="mt-6 w-full border border-border px-3 py-3 text-sm inline-flex items-center justify-center gap-2" data-testid="outgoing-cancel">
           <PhoneDisconnect size={16} weight="bold"/> {t("call.cancel")}
         </button>
@@ -62,8 +86,10 @@ export function ActiveCallOverlay({
   active, duration, muted, cameraOff, error, safety,
   localVideoRef, remoteVideoRef, remoteAudioRef,
   onToggleMute, onToggleCamera, onHangup,
+  quality, onQualityChange,
 }) {
   const { t } = useI18n();
+  const [qualityOpen, setQualityOpen] = useState(false);
   if (!active) return null;
   const video = active.media === "video";
   return (
@@ -96,18 +122,40 @@ export function ActiveCallOverlay({
           </div>
         )}
       </div>
-      <div className="px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-center gap-3">
-        <button type="button" onClick={onToggleMute} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-mute" title={muted ? t("call.unmute") : t("call.mute")}>
-          {muted ? <MicrophoneSlash size={20} weight="bold"/> : <Microphone size={20} weight="bold"/>}
-        </button>
-        {video && (
-          <button type="button" onClick={onToggleCamera} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-camera" title={cameraOff ? t("call.cameraOn") : t("call.cameraOff")}>
-            {cameraOff ? <VideoCameraSlash size={20} weight="bold"/> : <VideoCamera size={20} weight="bold"/>}
-          </button>
+      <div className="px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-3">
+        {qualityOpen && quality && (
+          <div className="w-full max-w-md bg-white/10 px-3 py-2" data-testid="active-quality-panel">
+            <CallQualityPicker
+              audio={quality.audio}
+              video={quality.video}
+              onChange={onQualityChange}
+              dark
+              testid="active-quality"
+            />
+          </div>
         )}
-        <button type="button" onClick={onHangup} className="w-14 h-14 rounded-full bg-red-600 grid place-items-center" data-testid="call-hangup" title={t("call.end")}>
-          <PhoneDisconnect size={22} weight="bold"/>
-        </button>
+        <div className="flex items-center justify-center gap-3">
+          <button type="button" onClick={onToggleMute} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-mute" title={muted ? t("call.unmute") : t("call.mute")}>
+            {muted ? <MicrophoneSlash size={20} weight="bold"/> : <Microphone size={20} weight="bold"/>}
+          </button>
+          {video && (
+            <button type="button" onClick={onToggleCamera} className="w-12 h-12 rounded-full bg-white/10 grid place-items-center" data-testid="call-camera" title={cameraOff ? t("call.cameraOn") : t("call.cameraOff")}>
+              {cameraOff ? <VideoCameraSlash size={20} weight="bold"/> : <VideoCamera size={20} weight="bold"/>}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setQualityOpen(open => !open)}
+            className="h-12 px-3 rounded-full bg-white/10 text-xs"
+            data-testid="call-quality-toggle"
+            title={t("call.quality")}
+          >
+            {t("call.quality")}
+          </button>
+          <button type="button" onClick={onHangup} className="w-14 h-14 rounded-full bg-red-600 grid place-items-center" data-testid="call-hangup" title={t("call.end")}>
+            <PhoneDisconnect size={22} weight="bold"/>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -11,6 +11,8 @@ import { Briefcase, Cake, CheckCircle, ChatCircle, HandHeart, Heart, MagnifyingG
 import { useI18n } from "@/lib/i18n";
 import { EmptyState, LoadingBlock } from "@/components/ui/chrome";
 import CallButtons from "@/components/CallButtons";
+import CallQualityPicker from "@/components/CallQualityPicker";
+import { useCalls } from "@/lib/CallProvider";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -23,6 +25,7 @@ const selectCls = "bg-background border border-border px-2 py-2 text-sm";
 export default function DirectoryPage() {
   const { user } = useAuth();
   const { t } = useI18n();
+  const calls = useCalls();
   const [q, setQ] = useState("");
   const [site, setSite] = useState("");
   const [department, setDepartment] = useState("");
@@ -68,6 +71,16 @@ export default function DirectoryPage() {
         <div className="label-overline">{t("dir.overline")}</div>
         <h1 className="page-title">{t("dir.title")}</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-xl">{intro}</p>
+        {calls?.quality && (
+          <div className="mt-3">
+            <CallQualityPicker
+              audio={calls.quality.audio}
+              video={calls.quality.video}
+              onChange={calls.setQuality}
+              testid="directory-quality"
+            />
+          </div>
+        )}
 
         <div className="mt-6 flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">

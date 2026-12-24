@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { api, API } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import { callsSocketUrl, safetyCode } from "@/lib/calls.mjs";
+import { applyCallQuality, callsSocketUrl, loadCallQuality, mediaConstraints, safetyCode, saveCallQuality } from "@/lib/calls.mjs";
 import { ActiveCallOverlay, IncomingCallOverlay, OutgoingCallOverlay } from "@/components/CallOverlay";
 
 const CallContext = createContext(null);
@@ -55,6 +55,7 @@ export function CallProvider({ children }) {
   const [cameraOff, setCameraOff] = useState(false);
   const [error, setError] = useState("");
   const [safety, setSafety] = useState("");
+  const [quality, setQualityState] = useState(() => loadCallQuality());
 
   const wsRef = useRef(null);
   const pcRef = useRef(null);
@@ -69,10 +70,12 @@ export function CallProvider({ children }) {
   const incomingRef = useRef(null);
   const makingOfferRef = useRef(false);
   const handleSignalRef = useRef(null);
+  const qualityRef = useRef(quality);
 
   activeRef.current = active;
   outgoingRef.current = outgoing;
   incomingRef.current = incoming;
+  qualityRef.current = quality;
 
   const stopRingtone = useCallback(() => {
     ringtoneRef.current?.stop();
@@ -141,13 +144,17 @@ export function CallProvider({ children }) {
       if (pc.connectionState === "failed") setError(t("call.iceFail"));
     };
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: media === "video",
-      });
+      const stream = await navigator.mediaDevices.getUserMedia(
+        mediaConstraints(media, qualityRef.current.audio, qualityRef.current.video),
+      );
       localStreamRef.current = stream;
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      await applyCallQuality({
+        pc, stream,
+        audioQuality: qualityRef.current.audio,
+        videoQuality: qualityRef.current.video,
+      });
     } catch (err) {
       const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
       setError(denied ? t("call.permission") : t("call.mediaFail"));
@@ -175,6 +182,11 @@ export function CallProvider({ children }) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       send({ type: "webrtc.offer", call_id: session.call_id, sdp: pc.localDescription });
+      await applyCallQuality({
+        pc, stream: localStreamRef.current,
+        audioQuality: qualityRef.current.audio,
+        videoQuality: qualityRef.current.video,
+      });
       updateSafety(pc);
     }
   }, [ensurePeer, send, updateSafety]);
@@ -229,6 +241,11 @@ export function CallProvider({ children }) {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       send({ type: "webrtc.answer", call_id: session.call_id, sdp: pc.localDescription });
+      await applyCallQuality({
+        pc, stream: localStreamRef.current,
+        audioQuality: qualityRef.current.audio,
+        videoQuality: qualityRef.current.video,
+      });
       updateSafety(pc);
       return;
     }
@@ -237,6 +254,11 @@ export function CallProvider({ children }) {
       if (!pc) return;
       await pc.setRemoteDescription(message.sdp);
       await flushIce(pc);
+      await applyCallQuality({
+        pc, stream: localStreamRef.current,
+        audioQuality: qualityRef.current.audio,
+        videoQuality: qualityRef.current.video,
+      });
       updateSafety(pc);
       return;
     }
@@ -349,17 +371,33 @@ export function CallProvider({ children }) {
     setCameraOff(next);
   }, [cameraOff]);
 
+  const setQuality = useCallback(async (patch) => {
+    const next = saveCallQuality({ ...qualityRef.current, ...patch });
+    qualityRef.current = next;
+    setQualityState(next);
+    if (pcRef.current || localStreamRef.current) {
+      await applyCallQuality({
+        pc: pcRef.current,
+        stream: localStreamRef.current,
+        audioQuality: next.audio,
+        videoQuality: next.video,
+      });
+    }
+  }, []);
+
   const value = useMemo(() => ({
     startCall,
     inCall: !!(incoming || outgoing || active),
+    quality,
+    setQuality,
     apiBase: API,
-  }), [startCall, incoming, outgoing, active]);
+  }), [startCall, incoming, outgoing, active, quality, setQuality]);
 
   return (
     <CallContext.Provider value={value}>
       {children}
-      <IncomingCallOverlay incoming={incoming} onAccept={acceptIncoming} onDecline={declineIncoming}/>
-      <OutgoingCallOverlay outgoing={outgoing && !active ? outgoing : null} onCancel={cancelOutgoing}/>
+      <IncomingCallOverlay incoming={incoming} onAccept={acceptIncoming} onDecline={declineIncoming} quality={quality} onQualityChange={setQuality}/>
+      <OutgoingCallOverlay outgoing={outgoing && !active ? outgoing : null} onCancel={cancelOutgoing} quality={quality} onQualityChange={setQuality}/>
       <ActiveCallOverlay
         active={active}
         duration={duration}
@@ -373,6 +411,8 @@ export function CallProvider({ children }) {
         onToggleMute={toggleMute}
         onToggleCamera={toggleCamera}
         onHangup={hangup}
+        quality={quality}
+        onQualityChange={setQuality}
       />
     </CallContext.Provider>
   );
