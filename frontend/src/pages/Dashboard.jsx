@@ -323,7 +323,7 @@ export default function Dashboard() {
                     <button type="button" className="underline text-foreground" data-testid="dashboard-notice-ack"
                       onClick={async () => {
                         try {
-                          const { data } = await api.post(`/announcements/${notice.announcement_id}/read`);
+                          const { data } = await api.post(`/notices/${notice.announcement_id}/read`);
                           setNotice({ ...notice, unread: false, read_at: data.read_at });
                           setUnreadNotices(n => Math.max(0, n - 1));
                           toast.success(t("notice.acked"));

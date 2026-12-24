@@ -22,13 +22,17 @@ import ChatsTab from "@/components/admin/ChatsTab";
 import DocumentsTab from "@/components/admin/DocumentsTab";
 import AnomaliesTab from "@/components/admin/AnomaliesTab";
 import AuditLogTab from "@/components/admin/AuditLogTab";
+import PayrollPrepTab from "@/components/admin/PayrollPrepTab";
+import ApprovalsTab from "@/components/admin/ApprovalsTab";
+import PunctualityTab from "@/components/admin/PunctualityTab";
+import IncompleteProfilesTab from "@/components/admin/IncompleteProfilesTab";
 import { visibleAdminNav } from "@/lib/adminNav.mjs";
 import { useI18n } from "@/lib/i18n";
 import {
   Gauge, Broadcast, Users, AirplaneTilt, CalendarBlank, Megaphone, Buildings,
   ClockCounterClockwise, MapPinArea, BellRinging, PencilSimpleLine, GearSix,
   CurrencyInr, Clock, ChatsCircle, IdentificationCard, CaretLeft, CaretRight, ShieldWarning,
-  ClipboardText,
+  ClipboardText, Tray, Timer, UserMinus,
 } from "@phosphor-icons/react";
 
 const ICONS = {
@@ -51,6 +55,10 @@ const ICONS = {
   activity: ClockCounterClockwise,
   settings: GearSix,
   payroll: CurrencyInr,
+  payrollPrep: ClipboardText,
+  approvals: Tray,
+  punctuality: Timer,
+  incomplete: UserMinus,
   attendance: Gauge,
   people: Users,
 };
@@ -63,10 +71,11 @@ const SECTION_ICONS = {
   settings: GearSix,
 };
 
-function badgeFor(id, pendingLeave, pendingFix, openAnomalies) {
+function badgeFor(id, pendingLeave, pendingFix, openAnomalies, pendingApprovals) {
   if (id === "corrections" && pendingFix > 0) return { count: pendingFix, testid: "corrections-pending-badge" };
   if (id === "leave" && pendingLeave > 0) return { count: pendingLeave, testid: "leave-pending-badge" };
   if (id === "anomalies" && openAnomalies > 0) return { count: openAnomalies, testid: "anomalies-open-badge" };
+  if (id === "approvals" && pendingApprovals > 0) return { count: pendingApprovals, testid: "approvals-pending-badge" };
   return null;
 }
 
@@ -78,6 +87,8 @@ export default function AdminPanel() {
   const [pendingLeave, setPendingLeave] = useState(0);
   const [pendingFix, setPendingFix] = useState(0);
   const [openAnomalies, setOpenAnomalies] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [editEmployeeId, setEditEmployeeId] = useState(() => new URLSearchParams(window.location.search).get("edit") || "");
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("kelasa-admin-nav") === "collapsed"; } catch { return false; }
   });
@@ -92,6 +103,9 @@ export default function AdminPanel() {
       .catch(() => {});
     api.get("/admin/anomalies/summary")
       .then(r => setOpenAnomalies(r.data.open_count || 0))
+      .catch(() => {});
+    api.get("/admin/approvals")
+      .then(r => setPendingApprovals(r.data.pending_count || 0))
       .catch(() => {});
   };
 
@@ -140,7 +154,7 @@ export default function AdminPanel() {
   const itemButton = (item, compact) => {
     const Icon = ICONS[item.id] || Gauge;
     const current = tab === item.id;
-    const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
+    const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies, pendingApprovals);
     const label = itemLabel(item);
     return (
       <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`tab-${item.id}`} title={label}
@@ -204,9 +218,13 @@ export default function AdminPanel() {
               {currentTab === "overview" && <OverviewTab/>}
               {currentTab === "live" && <LiveTab/>}
               {currentTab === "mark" && <MarkAttendanceTab/>}
-              {currentTab === "team" && <TeamTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
+              {currentTab === "team" && <TeamTab isAdmin={isAdmin} currentUserId={user?.user_id} focusEmployeeId={editEmployeeId} onFocused={() => setEditEmployeeId("")}/>}
               {currentTab === "timings" && <TimingsTab isAdmin={isAdmin} currentUserId={user?.user_id}/>}
               {currentTab === "leave" && <LeaveTab isAdmin={isAdmin} currentUserId={user?.user_id} onDecided={refreshPending}/>}
+              {currentTab === "approvals" && <ApprovalsTab onChange={refreshPending}/>}
+              {currentTab === "incomplete" && <IncompleteProfilesTab onEdit={(id) => { setEditEmployeeId(id); openTab("team"); }}/>}
+              {currentTab === "punctuality" && <PunctualityTab/>}
+              {currentTab === "payrollPrep" && <PayrollPrepTab/>}
               {currentTab === "calendar" && <CalendarTab isAdmin/>}
               {currentTab === "notices" && <NoticesTab/>}
               {currentTab === "documents" && <DocumentsTab isAdmin={isAdmin}/>}
@@ -237,7 +255,7 @@ export default function AdminPanel() {
                 {section.items.map(item => {
                   const Icon = ICONS[item.id] || Gauge;
                   const current = tab === item.id;
-                  const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies);
+                  const badge = badgeFor(item.id, pendingLeave, pendingFix, openAnomalies, pendingApprovals);
                   const label = itemLabel(item);
                   return (
                     <button key={item.id} type="button" onClick={() => openTab(item.id)} data-testid={`mobile-tab-${item.id}`}
@@ -259,7 +277,7 @@ export default function AdminPanel() {
         {sections.map(section => {
           const Icon = SECTION_ICONS[section.id] || Gauge;
           const current = active?.section.id === section.id;
-          const pending = section.items.some(item => badgeFor(item.id, pendingLeave, pendingFix, openAnomalies));
+          const pending = section.items.some(item => badgeFor(item.id, pendingLeave, pendingFix, openAnomalies, pendingApprovals));
           return (
             <button key={section.id} type="button" data-testid={`admin-mobile-${section.id}`}
               onClick={() => {

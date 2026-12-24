@@ -251,7 +251,7 @@ export default function LeavePage() {
                           onClick={async () => {
                             setAcking(a.announcement_id);
                             try {
-                              const { data } = await api.post(`/announcements/${a.announcement_id}/read`);
+                              const { data } = await api.post(`/notices/${a.announcement_id}/read`);
                               setNotices(prev => prev.map(n => n.announcement_id === a.announcement_id ? { ...n, unread: false, read_at: data.read_at } : n));
                               toast.success(t("notice.acked"));
                             } catch { toast.error(t("notice.ackFail")); }
