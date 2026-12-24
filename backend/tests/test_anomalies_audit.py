@@ -136,6 +136,60 @@ class TestAnomalyDetection:
         assert faces[0]["details"]["count"] >= 2
         assert faces[0]["details"]["threshold"] == 2
 
+    def test_unfiltered_open_list_matches_summary_for_earlier_dates(self, api):
+        today = api.day
+        earlier = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
+        _insert_attendance({
+            "record_id": "att_face_earlier", "user_id": "emp", "date": earlier,
+            "check_in": f"{earlier}T03:30:00+00:00", "check_out": f"{earlier}T12:30:00+00:00",
+            "check_in_face_verified": False, "check_in_face_review_reason": "face mismatch",
+            "check_out_face_verified": False, "check_out_face_review_reason": "face mismatch, no face",
+            "breaks": [],
+        })
+        _insert_attendance({
+            "record_id": "att_face_today", "user_id": "emp2", "date": today,
+            "check_in": f"{today}T03:30:00+00:00", "check_out": f"{today}T12:30:00+00:00",
+            "check_in_face_verified": False, "check_in_face_review_reason": "face mismatch",
+            "check_out_face_verified": False, "check_out_face_review_reason": "face mismatch",
+            "breaks": [],
+        })
+
+        summary = api.get("/api/admin/anomalies/summary", headers=_headers("tok_admin"))
+        assert summary.status_code == 200, summary.text
+        open_count = summary.json()["open_count"]
+        assert open_count >= 2
+
+        omitted = api.get("/api/admin/anomalies", headers=_headers("tok_admin"), params={"status": "open"})
+        assert omitted.status_code == 200, omitted.text
+        omitted_items = omitted.json()["items"]
+        assert omitted.json()["open_count"] == open_count
+        assert len(omitted_items) == open_count
+        dates = {row["date"] for row in omitted_items}
+        assert earlier in dates
+        assert today in dates
+        assert omitted_items == sorted(omitted_items, key=lambda row: (row["date"], row["created_at"]), reverse=True)
+
+        empty = api.get(
+            "/api/admin/anomalies",
+            headers=_headers("tok_admin"),
+            params={"status": "open", "from": "", "to": ""},
+        )
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["open_count"] == open_count
+        assert {row["alert_id"] for row in empty.json()["items"]} == {row["alert_id"] for row in omitted_items}
+
+        today_only = api.get(
+            "/api/admin/anomalies",
+            headers=_headers("tok_admin"),
+            params={"status": "open", "from": today, "to": today},
+        )
+        assert today_only.status_code == 200, today_only.text
+        today_ids = {row["alert_id"] for row in today_only.json()["items"]}
+        earlier_ids = {row["alert_id"] for row in omitted_items if row["date"] == earlier}
+        assert earlier_ids
+        assert today_ids.isdisjoint(earlier_ids)
+        assert today_only.json()["open_count"] < open_count
+
     def test_one_face_mismatch_does_not_flag(self, api):
         day = api.day
         _insert_attendance({

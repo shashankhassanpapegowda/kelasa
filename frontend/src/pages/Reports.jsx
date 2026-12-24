@@ -4,6 +4,7 @@ import { api, API } from "@/lib/api";
 import { toast } from "sonner";
 import BranchReport from "@/components/BranchReport";
 import AlertHistory from "@/components/AlertHistory";
+import ManagerFieldVisits from "@/components/employee/ManagerFieldVisits";
 import { Download, Calendar, ChartBar, WarningCircle, Clock as ClockIcon, Coffee } from "@phosphor-icons/react";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -148,6 +149,8 @@ export default function Reports() {
 
           {view === "alerts" && <div className="mt-6"><AlertHistory from={applied.from} to={applied.to} showDownload={false}/></div>}
           {view === "branches" && <BranchReport punches={branchData.punches || []} zoneAlerts={branchData.zone_alerts || 0}/>}
+
+          <ManagerFieldVisits/>
 
           {view === "employees" && <>
           {/* Totals strip */}

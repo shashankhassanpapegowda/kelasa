@@ -104,6 +104,13 @@ export default function LeavePage() {
 
           <div className="mt-6"><PhoneAlertsCard audience="employee" refreshKey={pushKey}/></div>
 
+          {holidays[0] && (
+            <div className="mt-6 border border-border bg-card p-4" data-testid="leave-next-holiday">
+              <div className="label-overline mb-1">{t("hub.nextHoliday")}</div>
+              <div className="text-sm">{fmtDay(holidays[0].date)} · {holidays[0].name}</div>
+            </div>
+          )}
+
           <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-0 border border-border bg-card" data-testid="leave-balance-cards">
             {balances.map(b => (
               <div key={b.type_id} className="p-5 border-b lg:border-b-0 border-r last:border-r-0 border-border" data-testid={`balance-${b.code}`}>

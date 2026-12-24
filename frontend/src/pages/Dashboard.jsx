@@ -18,12 +18,17 @@ import { startDutyWakeLock } from "@/lib/wakeLock.mjs";
 import { Link } from "react-router-dom";
 import AbsentToday from "@/components/AbsentToday";
 import LateToday from "@/components/LateToday";
-import VisitLog, { VisitList } from "@/components/VisitLog";
+import { VisitList } from "@/components/VisitLog";
+import MonthGlance from "@/components/employee/MonthGlance";
+import MissedPunchBanner from "@/components/employee/MissedPunchBanner";
+import LeaveSnapshot from "@/components/employee/LeaveSnapshot";
+import UnreadNoticesBanner from "@/components/employee/UnreadNoticesBanner";
+import QuickFieldVisit from "@/components/employee/QuickFieldVisit";
 import OfflineBanner from "@/components/OfflineBanner";
 import { PhotoModal } from "@/components/admin/PhotoModal";
 import { useI18n } from "@/lib/i18n";
 import { useOfflinePunch } from "@/lib/offlinePunch";
-import { Camera, Clock, Path as PathIcon, MapPin, ArrowsClockwise, GpsFix, WarningCircle, Coffee, ArrowCounterClockwise, Megaphone, PushPin } from "@phosphor-icons/react";
+import { Camera, Clock, Path as PathIcon, MapPin, ArrowsClockwise, GpsFix, WarningCircle, Coffee, ArrowCounterClockwise } from "@phosphor-icons/react";
 
 const distM = (a, b) => {
   const R = 6371000, rad = (d) => d * Math.PI / 180;
@@ -78,8 +83,7 @@ export default function Dashboard() {
   const [faceMode, setFaceMode] = useState("in");
   const [pendingGeo, setPendingGeo] = useState(null);
   const [livePos, setLivePos] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [unreadNotices, setUnreadNotices] = useState(0);
+  const [hub, setHub] = useState(null);
   const [fence, setFence] = useState(null);
   const [profile, setProfile] = useState(null);
   const [todayTiming, setTodayTiming] = useState(null);
@@ -95,18 +99,20 @@ export default function Dashboard() {
 
 
   const refresh = async () => {
-    const [todayRes, loc, hist, visitRes] = await Promise.all([
+    const [todayRes, loc, hist, visitRes, hubRes] = await Promise.all([
       api.get("/attendance/today"),
       api.get("/location/today"),
       api.get("/attendance/me?limit=20"),
       api.get("/visits/me"),
+      api.get("/me/day-hub").catch(() => ({ data: null })),
     ]);
     setActive(todayRes.data.active);
     setTodayRecords(todayRes.data.today_records || []);
     setTodayTiming(todayRes.data.timing || null);
     setPings(loc.data.pings || []);
     setHistory(hist.data.records || []);
-    setVisits(visitRes.data.visits || []);
+    setVisits(visitRes.data.visits || hubRes.data?.field_visits || []);
+    setHub(hubRes.data);
   };
 
   useEffect(() => { refresh(); }, []);
@@ -119,16 +125,6 @@ export default function Dashboard() {
   useEffect(() => {
     api.get("/attendance/geofence").then(r => setFence(r.data)).catch(() => {});
     api.get("/profile/me").then(r => setProfile(r.data)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    api.get("/announcements")
-      .then(r => {
-        const items = r.data.announcements || [];
-        setNotice(items.find(a => a.pinned) || items[0] || null);
-        setUnreadNotices(r.data.unread_count || 0);
-      })
-      .catch(() => {});
   }, []);
 
   // Elapsed clock + live watcher when active
@@ -303,43 +299,18 @@ export default function Dashboard() {
           </div>
 
           <CelebrationBanner/>
-          {/* Status card */}
-          {notice && (
-            <div className="mt-6 border border-border bg-card p-4 flex items-start gap-3" data-testid="dashboard-notice">
-              {notice.pinned ? <PushPin size={16} weight="fill" className="text-primary mt-0.5 shrink-0"/> : <Megaphone size={16} weight="bold" className="text-primary mt-0.5 shrink-0"/>}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="text-sm font-medium">{notice.title}</div>
-                  {notice.unread && <span className="bg-danger text-white text-xs font-mono px-1.5 py-0.5" data-testid="dashboard-notice-unread">{t("notice.unread")}</span>}
-                </div>
-                {notice.body && <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{notice.body}</p>}
-                <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
-                  <span>{notice.author_name}</span>
-                  <Link to="/leave" className="underline" data-testid="notice-see-all">{t("dash.seeAll")}</Link>
-                  {unreadNotices > (notice.unread ? 1 : 0) && (
-                    <span data-testid="dashboard-notice-more">{t("notice.unreadCount", { count: unreadNotices })}</span>
-                  )}
-                  {notice.unread ? (
-                    <button type="button" className="underline text-foreground" data-testid="dashboard-notice-ack"
-                      onClick={async () => {
-                        try {
-                          const { data } = await api.post(`/notices/${notice.announcement_id}/read`);
-                          setNotice({ ...notice, unread: false, read_at: data.read_at });
-                          setUnreadNotices(n => Math.max(0, n - 1));
-                          toast.success(t("notice.acked"));
-                        } catch { toast.error(t("notice.ackFail")); }
-                      }}>{t("notice.ack")}</button>
-                  ) : (
-                    <span data-testid="dashboard-notice-read">{t("notice.acked")}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          <UnreadNoticesBanner
+            notices={hub?.notices?.unread || []}
+            onRead={() => refresh()}
+          />
+          <MissedPunchBanner missed={hub?.missed_punch} onChanged={() => refresh()}/>
 
           <div className="mt-6"><OfflineBanner detailed/></div>
           <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
           <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
+
+          <MonthGlance glance={hub?.month_glance}/>
+          <LeaveSnapshot leave={hub?.leave}/>
 
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">
@@ -446,7 +417,7 @@ export default function Dashboard() {
           </div>
 
           <div className="mt-6 grid lg:grid-cols-2 gap-6 items-start">
-            <VisitLog active={active} acquirePosition={acquirePosition} onLogged={() => refresh()}/>
+            <QuickFieldVisit active={active} livePos={livePos || lastFixRef.current} onLogged={() => refresh()}/>
             <div className="border border-border bg-card">
               <div className="p-4 border-b border-border"><span className="label-overline">{t("visit.today")}</span></div>
               <VisitList visits={visits} onOpenPhoto={(v) => setVisitPhoto({ path: v.photo_path, label: t("visit.title"), record: v, kind: "visit" })}/>

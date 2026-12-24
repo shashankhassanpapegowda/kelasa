@@ -2,6 +2,32 @@
 
 export const ANOMALY_TYPES = ["face_mismatch", "out_of_branch", "shared_device"];
 
+/** Opening the Anomalies page lists every matching row; dates stay optional. */
+export const DEFAULT_ANOMALY_FILTERS = {
+  type: "",
+  status: "open",
+  branch: "",
+  from: "",
+  to: "",
+};
+
+export function defaultAnomalyFilters() {
+  return { ...DEFAULT_ANOMALY_FILTERS };
+}
+
+export function anomalyQueryParams(filters = {}) {
+  const merged = { ...DEFAULT_ANOMALY_FILTERS, ...filters };
+  return Object.fromEntries(Object.entries(merged).filter(([, value]) => value));
+}
+
+export function hasAnomalyDateFilter(filters = {}) {
+  return Boolean(filters.from || filters.to);
+}
+
+export function clearAnomalyDates(filters = {}) {
+  return { ...filters, from: "", to: "" };
+}
+
 export function anomalyTypeKey(type) {
   if (type === "face_mismatch") return "anomaly.type.face";
   if (type === "out_of_branch") return "anomaly.type.branch";
