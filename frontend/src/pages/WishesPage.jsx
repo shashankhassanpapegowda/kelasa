@@ -9,6 +9,8 @@ import { resizeChatPhoto } from "@/lib/chatPhoto";
 import { Cake, Heart, Briefcase, PaperPlaneRight, ChatsCircle, ImageSquare, Prohibit, CaretLeft } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 import { EmptyState, LoadingBlock } from "@/components/ui/chrome";
+import CallButtons from "@/components/CallButtons";
+import RecentCalls from "@/components/RecentCalls";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -102,6 +104,7 @@ export default function WishesPage() {
         <h1 className="page-title">{t("wish.title")}</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-xl">{t("wish.intro")}</p>
         <ChatNotice className="mt-2 max-w-xl"/>
+        <RecentCalls/>
         {meta.chat_enabled === false && (
           <p className="mt-3 text-sm text-danger" data-testid="chat-company-off">{t("wish.companyOff")}</p>
         )}
@@ -111,13 +114,13 @@ export default function WishesPage() {
         {!items ? <div className="mt-8"><LoadingBlock label={t("common.loading")}/></div> : items.length === 0 ? (
           <EmptyState testid="wishes-empty" className="mt-8 border border-border bg-card">{t("wish.empty")}</EmptyState>
         ) : (
-          <div className="mt-8 grid md:grid-cols-[320px_1fr] gap-6 items-start">
-            <div className={`border border-border bg-card divide-y divide-border ${openId ? "hidden md:block" : ""}`} data-testid="wishes-list">
+          <div className="mt-8 grid md:grid-cols-[320px_minmax(0,1fr)] gap-6 items-start min-w-0">
+            <div className={`border border-border bg-card divide-y divide-border min-w-0 ${openId ? "hidden md:block" : ""}`} data-testid="wishes-list">
               {items.map(item => (
                 <ThreadRow key={threadId(item)} item={item} active={threadId(item) === openId} onClick={() => setOpenId(threadId(item))}/>
               ))}
             </div>
-            <div className={openId ? "" : "hidden md:block"}>
+            <div className={`min-w-0 ${openId ? "" : "hidden md:block"}`}>
               {openId && (
                 <button type="button" className="icon-btn mb-3 md:hidden" data-testid="wish-back" onClick={() => setOpenId(null)}>
                   <CaretLeft size={16} weight="bold"/> {t("common.back")}
@@ -232,14 +235,17 @@ function Thread({ thread, me, onChanged }) {
     : (thread.direction === "received" ? `${thread.from_name} → you` : `You → ${thread.to_name}`);
 
   return (
-    <div className="border border-border bg-card flex flex-col" data-testid="wish-conversation">
+    <div className="border border-border bg-card flex flex-col min-w-0 w-full" data-testid="wish-conversation">
       <div className="p-4 border-b border-border flex items-center gap-2 flex-wrap">
         <ChatsCircle size={16} weight="bold" className="text-primary"/>
-        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm font-medium min-w-0 truncate">{title}</span>
         {!direct && meta && (
           <span className="text-[10px] font-mono text-muted-foreground">{meta.label}{thread.years ? ` · ${thread.years} yrs` : ""} · {thread.occasion_date}</span>
         )}
-        <span className="ml-auto flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2 min-w-0 w-full sm:ml-auto sm:w-auto">
+          {thread.other_user_id && thread.can_send && (
+            <CallButtons userId={thread.other_user_id} name={direct ? thread.other_name : (thread.direction === "received" ? thread.from_name : thread.to_name)}/>
+          )}
           {thread.blocked_by_me ? (
             <button type="button" onClick={toggleBlock} className="text-[11px] border border-border px-2 py-1" data-testid="chat-unblock-btn">{t("wish.unblock")}</button>
           ) : (
@@ -284,14 +290,14 @@ function Thread({ thread, me, onChanged }) {
           </div>
         )}
         {thread.can_send ? (
-          <div className="flex gap-2 items-center">
+          <div className="flex gap-2 items-center min-w-0">
             <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onFile}/>
             <button type="button" onClick={() => fileRef.current?.click()} className="border border-border px-2 py-2" data-testid="chat-photo-btn" title={t("wish.attach")}>
               <ImageSquare size={16} weight="bold"/>
             </button>
             <input value={msg} onChange={e => setMsg(e.target.value)} onKeyDown={e => e.key === "Enter" && send()} maxLength={500}
               placeholder={thread.direction === "received" && !direct ? t("wish.thanks") : t("wish.write")}
-              className="flex-1 bg-background border border-border px-3 py-2 text-sm" data-testid="wish-reply-input"/>
+              className="flex-1 min-w-0 bg-background border border-border px-3 py-2 text-sm" data-testid="wish-reply-input"/>
             <button onClick={send} disabled={busy || (!msg.trim() && !photo)} data-testid="wish-reply-btn"
               className="bg-foreground text-background px-3 py-2 hover:bg-primary transition-colors disabled:opacity-40"><PaperPlaneRight size={16} weight="bold"/></button>
           </div>

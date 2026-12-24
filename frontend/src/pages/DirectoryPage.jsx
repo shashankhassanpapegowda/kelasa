@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Briefcase, Cake, CheckCircle, ChatCircle, HandHeart, Heart, MagnifyingGlass, Phone, EnvelopeSimple } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 import { EmptyState, LoadingBlock } from "@/components/ui/chrome";
+import CallButtons from "@/components/CallButtons";
 
 const KIND = {
   birthday: { label: "Birthday", icon: Cake, color: "#FF3B30" },
@@ -153,31 +154,36 @@ function PersonCard({ person, onOpen }) {
   const celebrating = person.celebrating || [];
   return (
     <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === "Enter" && onOpen()} data-testid={`directory-card-${person.user_id}`}
-      className="text-left border border-border bg-card p-3 flex items-center gap-3 hover:border-foreground transition-colors min-w-0 cursor-pointer">
-      <AuthPhoto path={person.avatar_path} className="w-12 h-12 rounded-full object-cover border border-border shrink-0"
-        fallback={<div className="w-12 h-12 rounded-full bg-secondary grid place-items-center text-sm font-medium">{person.name?.[0] || "?"}</div>}/>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="text-sm font-medium truncate">{person.name || t("dir.unnamed")}</span>
-          {person.role === "admin" && <span className="text-[9px] font-medium bg-foreground text-background px-1 py-0.5 shrink-0">{t("dir.admin")}</span>}
-        </span>
-        <span className="block text-xs text-muted-foreground truncate">{[person.designation, person.department].filter(Boolean).join(" · ") || "—"}</span>
-        {celebrating.length > 0 && (
-          <span className="mt-1 flex flex-wrap gap-1">
-            {celebrating.map(kind => {
-              const meta = KIND[kind];
-              if (!meta) return null;
-              const Icon = meta.icon;
-              return <span key={kind} className="text-[10px] inline-flex items-center gap-1" style={{ color: meta.color }} data-testid={`directory-badge-${person.user_id}-${kind}`}><Icon size={11} weight="fill"/> {t(kind === "birthday" ? "kind.birthday" : kind === "wedding_anniversary" ? "kind.wedding" : "kind.work")}</span>;
-            })}
+      className="text-left border border-border bg-card p-3 flex flex-col gap-2 hover:border-foreground transition-colors min-w-0 cursor-pointer">
+      <span className="flex items-center gap-3 min-w-0">
+        <AuthPhoto path={person.avatar_path} className="w-12 h-12 rounded-full object-cover border border-border shrink-0"
+          fallback={<div className="w-12 h-12 rounded-full bg-secondary grid place-items-center text-sm font-medium">{person.name?.[0] || "?"}</div>}/>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="text-sm font-medium truncate">{person.name || t("dir.unnamed")}</span>
+            {person.role === "admin" && <span className="text-[9px] font-medium bg-foreground text-background px-1 py-0.5 shrink-0">{t("dir.admin")}</span>}
           </span>
-        )}
+          <span className="block text-xs text-muted-foreground truncate">{[person.designation, person.department].filter(Boolean).join(" · ") || "—"}</span>
+          {celebrating.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {celebrating.map(kind => {
+                const meta = KIND[kind];
+                if (!meta) return null;
+                const Icon = meta.icon;
+                return <span key={kind} className="text-[10px] inline-flex items-center gap-1" style={{ color: meta.color }} data-testid={`directory-badge-${person.user_id}-${kind}`}><Icon size={11} weight="fill"/> {t(kind === "birthday" ? "kind.birthday" : kind === "wedding_anniversary" ? "kind.wedding" : "kind.work")}</span>;
+              })}
+            </span>
+          )}
+        </span>
       </span>
       {person.can_message && (
-        <Link to={`/wishes?with=${person.user_id}`} onClick={e => e.stopPropagation()} data-testid={`directory-message-${person.user_id}`}
-          className="shrink-0 text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary hover:text-primary">
-          <ChatCircle size={12} weight="bold"/> {t("dir.message")}
-        </Link>
+        <span className="flex flex-wrap items-center gap-1" onClick={e => e.stopPropagation()}>
+          <Link to={`/wishes?with=${person.user_id}`} data-testid={`directory-message-${person.user_id}`}
+            className="text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary hover:text-primary">
+            <ChatCircle size={12} weight="bold"/> {t("dir.message")}
+          </Link>
+          <CallButtons userId={person.user_id} name={person.name} avatarPath={person.avatar_path} compact/>
+        </span>
       )}
     </div>
   );
@@ -207,10 +213,15 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
         {profile.email && <Row label={t("dir.email")} value={<a href={`mailto:${profile.email}`} className="inline-flex items-center gap-1 text-primary break-all"><EnvelopeSimple size={12} weight="bold"/>{profile.email}</a>}/>}
       </dl>
       {profile.user_id !== me && profile.can_message && (
-        <Link to={`/wishes?with=${profile.user_id}`} data-testid={`directory-sheet-message-${profile.user_id}`}
-          className="mt-6 w-full border border-foreground px-3 py-2 text-sm inline-flex items-center justify-center gap-1.5 hover:bg-foreground hover:text-background">
-          <ChatCircle size={14} weight="bold"/> {t("dir.message")}
-        </Link>
+        <div className="mt-6 space-y-2">
+          <Link to={`/wishes?with=${profile.user_id}`} data-testid={`directory-sheet-message-${profile.user_id}`}
+            className="w-full border border-foreground px-3 py-2 text-sm inline-flex items-center justify-center gap-1.5 hover:bg-foreground hover:text-background">
+            <ChatCircle size={14} weight="bold"/> {t("dir.message")}
+          </Link>
+          <div className="flex justify-center">
+            <CallButtons userId={profile.user_id} name={profile.name} avatarPath={profile.avatar_path}/>
+          </div>
+        </div>
       )}
       {profile.user_id !== me && celebrating.length > 0 && (
         <div className="mt-6 space-y-2">

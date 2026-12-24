@@ -30,7 +30,8 @@ Names only; never commit values.
 `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `WEBHOOK_CRON_SECRET`,
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_STARTTLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`,
 `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `LOCAL_STORAGE_DIR` (default `/data/uploads`),
-`PAYROLL_DATA_KEY` (encrypts payroll data; losing it makes payroll unreadable), `SELFIE_RETENTION_MONTHS`.
+`PAYROLL_DATA_KEY` (encrypts payroll data; losing it makes payroll unreadable), `SELFIE_RETENTION_MONTHS`,
+optional `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` (WebRTC relay when STUN is not enough).
 
 Photos and payslip files are stored on local disk under `LOCAL_STORAGE_DIR/gtg-attendance/...`.
 The `gtg-attendance` prefix is stored in the database; do not rename it.

@@ -5532,6 +5532,17 @@ can_message_map = directory_chat.can_message_map
 authorize_chat_photo = directory_chat.authorize_chat_photo
 run_chat_purge = directory_chat.run_chat_purge
 
+# ---------- 1:1 WebRTC calls (signaling only; media is peer-to-peer) ----------
+import calls
+
+calls.configure({
+    "router": api_router,
+    "get_current_user": get_current_user,
+    "get_session_user": get_session_user,
+    "now_utc": now_utc,
+    "spawn_user_push": spawn_user_push,
+})
+
 # ---------- Morning celebrations cron ----------
 def _cron_authorized(request: Request) -> bool:
     expected = os.environ["WEBHOOK_CRON_SECRET"]
@@ -6827,6 +6838,7 @@ async def startup():
     await seed_leave_types()
     from payroll_api import ensure_payroll_indexes
     await ensure_payroll_indexes(db)
+    await calls.ensure_indexes()
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
