@@ -264,8 +264,8 @@ export default function OverviewTab() {
 const Stat = ({ label, value, icon, accent, testid, fit, wide }) => (
   <div className={`p-3 sm:p-4 xl:p-3 border-b xl:border-b-0 border-r last:border-r-0 border-border overflow-visible min-w-0 ${wide ? "col-span-2 lg:col-span-1" : ""} ${accent ? "bg-secondary/30" : ""}`}>
     <div className="flex items-center justify-between gap-2 min-w-0">
-      <span className="label-overline min-w-0">{label}</span>
-      <span className="text-muted-foreground shrink-0">{icon}</span>
+      <span className="label-overline min-w-0 whitespace-nowrap">{label}</span>
+      <span className="text-muted-foreground shrink-0 hidden 2xl:inline">{icon}</span>
     </div>
     <div className={`${fit ? "stat-value-fit" : "stat-value"} mt-3`} data-testid={testid}>{value}</div>
   </div>

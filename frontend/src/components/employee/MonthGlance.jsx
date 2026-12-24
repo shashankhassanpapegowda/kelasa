@@ -1,8 +1,9 @@
 import { useI18n } from "@/lib/i18n";
 import { formatHours } from "@/lib/employeeHub.mjs";
+import { monthLabel } from "@/lib/format";
 
 export default function MonthGlance({ glance }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (!glance) return null;
   const cells = [
     [t("hub.present"), glance.days_present ?? 0, "hub-present"],
@@ -15,7 +16,7 @@ export default function MonthGlance({ glance }) {
     <section className="mt-6 border border-border bg-card" data-testid="month-glance">
       <div className="p-4 border-b border-border flex items-center justify-between gap-2">
         <span className="label-overline">{t("hub.monthTitle")}</span>
-        <span className="font-mono text-xs text-muted-foreground" data-testid="month-glance-month">{glance.month}</span>
+        <span className="font-mono text-xs text-muted-foreground" data-testid="month-glance-month">{monthLabel(glance.month, locale)}</span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-5">
         {cells.map(([label, value, id]) => (

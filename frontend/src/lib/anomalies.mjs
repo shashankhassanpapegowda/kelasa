@@ -43,18 +43,27 @@ export function openAnomalies(items) {
   return (items || []).filter((item) => item && item.status !== "acknowledged");
 }
 
-export function anomalyDetailLine(item) {
+export function anomalyDetailLine(item, t) {
   const details = item?.details || {};
+  const tr = typeof t === "function" ? t : (key, vars) => {
+    if (key === "anomaly.detail.face") return `${vars.count} mismatches · flag at ${vars.threshold} on the same day`;
+    if (key === "anomaly.detail.branch") return `${vars.metres} m outside ${vars.branch}`;
+    if (key === "anomaly.detail.device") return vars.names;
+    if (key === "anomaly.detail.deviceCount") return `${vars.count} employees`;
+    return key;
+  };
   if (item?.type === "face_mismatch") {
-    return `${details.count || 0} mismatches · flag at ${details.threshold || 2} on the same day`;
+    return tr("anomaly.detail.face", { count: details.count || 0, threshold: details.threshold || 2 });
   }
   if (item?.type === "out_of_branch") {
     const branch = details.branch_name || item.site || "branch";
-    return `${details.distance_m ?? "—"} m outside ${branch}`;
+    return tr("anomaly.detail.branch", { metres: details.distance_m ?? "—", branch });
   }
   if (item?.type === "shared_device") {
     const names = (details.employees || []).map((row) => row.name).filter(Boolean);
-    return names.length ? names.join(", ") : `${details.employee_count || 0} employees`;
+    if (names.length) return tr("anomaly.detail.device", { names: names.join(", ") });
+    const count = details.employee_count || (item.involved_user_ids || []).length || 0;
+    return tr("anomaly.detail.deviceCount", { count });
   }
   return item?.summary || "";
 }

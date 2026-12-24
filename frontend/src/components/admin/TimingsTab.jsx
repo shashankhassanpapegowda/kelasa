@@ -2,23 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { Clock, Copy, UsersThree } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_KEYS = ["cal.mon", "cal.tue", "cal.wed", "cal.thu", "cal.fri", "cal.sat", "cal.sun"];
 const inputCls = "w-full min-w-0 bg-background border border-border px-3 py-2.5 text-sm";
 const STORAGE_KEY = "kelasa.timingUser";
 
-const blankWeek = () => Object.fromEntries(DAYS.map((_, i) => [String(i), i < 5
+const blankWeek = () => Object.fromEntries(DAY_KEYS.map((_, i) => [String(i), i < 5
   ? { working: true, start: "09:30", end: "18:30", break_minutes: "" }
   : { working: false, start: "", end: "", break_minutes: "" }]));
 
-const weekFromServer = (week) => Object.fromEntries(DAYS.map((_, i) => {
+const weekFromServer = (week) => Object.fromEntries(DAY_KEYS.map((_, i) => {
   const entry = (week || {})[String(i)] || { working: false };
   return [String(i), entry.working
     ? { working: true, start: entry.start || "", end: entry.end || "", break_minutes: entry.break_minutes ?? "" }
     : { working: false, start: "", end: "", break_minutes: "" }];
 }));
 
-const payloadWeek = (week) => Object.fromEntries(DAYS.map((_, i) => {
+const payloadWeek = (week) => Object.fromEntries(DAY_KEYS.map((_, i) => {
   const day = week[String(i)];
   if (!day.working) return [String(i), { working: false }];
   const body = { working: true, start: day.start, end: day.end };
@@ -33,11 +34,8 @@ const errText = (e, fallback) => {
   return fallback;
 };
 
-const istStamp = (iso) => iso
-  ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
-  : "";
-
 export default function TimingsTab({ isAdmin, currentUserId }) {
+  const { t, locale } = useI18n();
   const [employees, setEmployees] = useState([]);
   const [org, setOrg] = useState({ departments: [], sites: [] });
   const [selectedId, setSelectedId] = useState("");
@@ -54,6 +52,10 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const istStamp = (iso) => iso
+    ? new Date(iso).toLocaleString(locale || "en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "";
+
   useEffect(() => {
     Promise.all([api.get("/admin/employees"), api.get("/admin/org")])
       .then(([e, o]) => {
@@ -65,7 +67,7 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         const pick = list.find(emp => emp.user_id === wanted) || list.find(emp => canEdit(emp, isAdmin, currentUserId));
         if (pick) setSelectedId(pick.user_id);
       })
-      .catch(() => toast.error("Could not load the team"));
+      .catch(() => toast.error(t("timings.loadTeamFail")));
   }, [isAdmin, currentUserId]);
 
   useEffect(() => {
@@ -85,7 +87,7 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         setWeek(blankWeek());
         setSaved(false);
       }
-    }).catch(e => { if (live) toast.error(errText(e, "Could not load timings")); })
+    }).catch(e => { if (live) toast.error(errText(e, t("timings.loadFail"))); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [selectedId]);
@@ -110,27 +112,27 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
     setBusy(true);
     try {
       await api.put(`/admin/employees/${selectedId}/work-timing`, { week: payloadWeek(week) });
-      toast.success("Weekly timing saved");
+      toast.success(t("timings.weekSaved"));
       await reload();
-    } catch (e) { toast.error(errText(e, "Could not save timings")); }
+    } catch (e) { toast.error(errText(e, t("timings.saveFail"))); }
     finally { setBusy(false); }
   };
 
   const clearWeek = async () => {
-    if (!window.confirm("Clear the weekly timing? One-day overrides stay. With no weekly timing, this person goes back to their existing shift.")) return;
+    if (!window.confirm(t("timings.clearConfirm"))) return;
     setBusy(true);
     try {
       await api.delete(`/admin/employees/${selectedId}/work-timing`);
-      toast.success("Weekly timing cleared");
+      toast.success(t("timings.weekCleared"));
       setWeek(blankWeek());
       setSaved(false);
       await reload();
-    } catch (e) { toast.error(errText(e, "Could not clear timings")); }
+    } catch (e) { toast.error(errText(e, t("timings.clearFail"))); }
     finally { setBusy(false); }
   };
 
   const saveOverride = async () => {
-    if (!override.date) return toast.error("Pick a date");
+    if (!override.date) return toast.error(t("timings.needDate"));
     setBusy(true);
     try {
       const body = { working: override.working };
@@ -140,9 +142,9 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         if (override.break_minutes !== "") body.break_minutes = Number(override.break_minutes);
       }
       await api.put(`/admin/employees/${selectedId}/work-timing/overrides/${override.date}`, body);
-      toast.success("One-day timing saved");
+      toast.success(t("timings.daySaved"));
       await reload();
-    } catch (e) { toast.error(errText(e, "Could not save that day")); }
+    } catch (e) { toast.error(errText(e, t("timings.daySaveFail"))); }
     finally { setBusy(false); }
   };
 
@@ -150,25 +152,25 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
     setBusy(true);
     try {
       await api.delete(`/admin/employees/${selectedId}/work-timing/overrides/${date}`);
-      toast.success("One-day timing removed");
+      toast.success(t("timings.dayRemoved"));
       await reload();
-    } catch (e) { toast.error(errText(e, "Could not remove that day")); }
+    } catch (e) { toast.error(errText(e, t("timings.dayRemoveFail"))); }
     finally { setBusy(false); }
   };
 
   const copyTo = async () => {
-    if (!copyIds.length) return toast.error("Select people to copy to");
+    if (!copyIds.length) return toast.error(t("timings.needCopy"));
     setBusy(true);
     try {
       const r = await api.post("/admin/work-timings/copy", { from_user_id: selectedId, to_user_ids: copyIds });
-      toast.success(`Copied to ${r.data.updated} ${r.data.updated === 1 ? "person" : "people"}`);
+      toast.success(t(r.data.updated === 1 ? "timings.copiedOne" : "timings.copiedMany", { count: r.data.updated }));
       setCopyIds([]);
-    } catch (e) { toast.error(errText(e, "Could not copy timings")); }
+    } catch (e) { toast.error(errText(e, t("timings.copyFail"))); }
     finally { setBusy(false); }
   };
 
   const applyBulk = async () => {
-    if (!site && !department) return toast.error("Choose a branch, a department, or both");
+    if (!site && !department) return toast.error(t("timings.needScope"));
     setBusy(true);
     try {
       const r = await api.post("/admin/work-timings/apply", {
@@ -177,26 +179,28 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         department: department || null,
       });
       const skip = (r.data.skipped || []).length;
-      toast.success(`Applied to ${r.data.updated}${skip ? `, skipped ${skip}` : ""}`);
+      toast.success(skip ? t("timings.appliedSkip", { count: r.data.updated, skip }) : t("timings.applied", { count: r.data.updated }));
       if (selectedId) await reload();
-    } catch (e) { toast.error(errText(e, "Could not apply timings")); }
+    } catch (e) { toast.error(errText(e, t("timings.applyFail"))); }
     finally { setBusy(false); }
   };
+
+  const legacyShift = legacy?.start ? `${legacy.start}${legacy.end ? ` – ${legacy.end}` : ""}` : "";
 
   return (
     <div className="space-y-4 max-w-3xl" data-testid="timings-tab">
       <div className="border border-border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Clock size={16} weight="bold" className="text-primary"/>
-          <span className="label-overline">Work timings</span>
+          <span className="label-overline">{t("timings.title")}</span>
         </div>
         <p className="text-sm text-muted-foreground">
-          Set each weekday, then a different day when someone needs it. Worked hours are compared with this window. Kelasa does not record overtime.
+          {t("timings.help")}
         </p>
         <label className="block">
-          <span className="label-overline mb-1.5 block">Employee</span>
+          <span className="label-overline mb-1.5 block">{t("overview.employee")}</span>
           <select value={selectedId} onChange={e => { setSelectedId(e.target.value); setCopyIds([]); }} className={inputCls} data-testid="timing-employee">
-            <option value="">Select someone</option>
+            <option value="">{t("timings.select")}</option>
             {employees.filter(e => canEdit(e, isAdmin, currentUserId)).map(e => (
               <option key={e.user_id} value={e.user_id}>{e.name}{e.site ? ` · ${e.site}` : ""}</option>
             ))}
@@ -204,8 +208,8 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
         </label>
         {selected && !loading && (
           <p className="text-xs text-muted-foreground" data-testid="timing-legacy">
-            {saved ? "A weekly timing is saved. " : "No weekly timing yet. "}
-            Existing shift {legacy?.start ? `${legacy.start}${legacy.end ? ` – ${legacy.end}` : ""}` : "is not set"}, and still applies on days with no timing.
+            {saved ? `${t("timings.savedWeek")} ` : `${t("timings.noWeek")} `}
+            {legacyShift ? t("timings.legacy", { shift: legacyShift }) : t("timings.legacyUnset")}
           </p>
         )}
       </div>
@@ -214,94 +218,94 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
       {selected && !loading && (
         <>
           <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-week">
-            <div className="label-overline">Weekly timing</div>
-            <p className="text-xs text-muted-foreground">A check-in after that day's start is late.</p>
+            <div className="label-overline">{t("timings.week")}</div>
+            <p className="text-xs text-muted-foreground">{t("timings.lateRule")}</p>
             <div className="space-y-2">
-              {DAYS.map((name, i) => {
+              {DAY_KEYS.map((key, i) => {
                 const day = week[String(i)];
                 return (
-                  <div key={name} className="border border-border p-3 grid grid-cols-1 sm:grid-cols-[8.5rem_1fr] gap-3" data-testid={`timing-day-${i}`}>
+                  <div key={key} className="border border-border p-3 grid grid-cols-1 sm:grid-cols-[8.5rem_1fr] gap-3" data-testid={`timing-day-${i}`}>
                     <label className="flex items-center gap-2 min-h-11">
                       <input type="checkbox" checked={!!day.working} className="accent-[#0047FF] w-4 h-4"
                         onChange={e => setDay(i, { working: e.target.checked })} data-testid={`timing-working-${i}`}/>
-                      <span className="text-sm font-medium">{name}</span>
+                      <span className="text-sm font-medium">{t(key)}</span>
                     </label>
                     {day.working ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        <label className="text-[11px] text-muted-foreground">Start
+                        <label className="text-[11px] text-muted-foreground">{t("timings.start")}
                           <input type="time" value={day.start} onChange={e => setDay(i, { start: e.target.value })} className={`${inputCls} font-mono mt-1`} data-testid={`timing-start-${i}`}/>
                         </label>
-                        <label className="text-[11px] text-muted-foreground">End
+                        <label className="text-[11px] text-muted-foreground">{t("timings.end")}
                           <input type="time" value={day.end} onChange={e => setDay(i, { end: e.target.value })} className={`${inputCls} font-mono mt-1`} data-testid={`timing-end-${i}`}/>
                         </label>
-                        <label className="text-[11px] text-muted-foreground col-span-2 sm:col-span-1">Break min
-                          <input type="number" min="0" max="600" inputMode="numeric" placeholder="Optional" value={day.break_minutes}
+                        <label className="text-[11px] text-muted-foreground col-span-2 sm:col-span-1">{t("timings.breakMin")}
+                          <input type="number" min="0" max="600" inputMode="numeric" placeholder={t("timings.optional")} value={day.break_minutes}
                             onChange={e => setDay(i, { break_minutes: e.target.value })} className={`${inputCls} font-mono mt-1`} data-testid={`timing-break-${i}`}/>
                         </label>
                       </div>
-                    ) : <div className="text-sm text-muted-foreground self-center">Day off</div>}
+                    ) : <div className="text-sm text-muted-foreground self-center">{t("timings.dayOff")}</div>}
                   </div>
                 );
               })}
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <button onClick={saveWeek} disabled={busy} data-testid="timing-save"
-                className="w-full sm:w-auto bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">Save weekly timing</button>
+                className="w-full sm:w-auto bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">{t("timings.saveWeek")}</button>
               {saved && (
                 <button onClick={clearWeek} disabled={busy} data-testid="timing-clear"
-                  className="w-full sm:w-auto border border-border px-4 py-3 text-sm hover:bg-secondary disabled:opacity-50">Clear weekly timing</button>
+                  className="w-full sm:w-auto border border-border px-4 py-3 text-sm hover:bg-secondary disabled:opacity-50">{t("timings.clearWeek")}</button>
               )}
             </div>
           </section>
 
           <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-overrides">
-            <div className="label-overline">One day</div>
-            <p className="text-sm text-muted-foreground">A date here replaces that weekday. Mark it off, or give it different hours.</p>
+            <div className="label-overline">{t("timings.oneDay")}</div>
+            <p className="text-sm text-muted-foreground">{t("timings.oneDayHelp")}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="text-[11px] text-muted-foreground">Date
+              <label className="text-[11px] text-muted-foreground">{t("timings.date")}
                 <input type="date" value={override.date} onChange={e => setOverride(o => ({ ...o, date: e.target.value }))} className={`${inputCls} font-mono mt-1`} data-testid="override-date"/>
               </label>
               <label className="flex items-center gap-2 min-h-11 sm:mt-5 text-sm">
                 <input type="checkbox" checked={override.working} className="accent-[#0047FF] w-4 h-4"
                   onChange={e => setOverride(o => ({ ...o, working: e.target.checked }))} data-testid="override-working"/>
-                Working day
+                {t("timings.workingDay")}
               </label>
               {override.working && (
                 <>
-                  <label className="text-[11px] text-muted-foreground">Start
+                  <label className="text-[11px] text-muted-foreground">{t("timings.start")}
                     <input type="time" value={override.start} onChange={e => setOverride(o => ({ ...o, start: e.target.value }))} className={`${inputCls} font-mono mt-1`} data-testid="override-start"/>
                   </label>
-                  <label className="text-[11px] text-muted-foreground">End
+                  <label className="text-[11px] text-muted-foreground">{t("timings.end")}
                     <input type="time" value={override.end} onChange={e => setOverride(o => ({ ...o, end: e.target.value }))} className={`${inputCls} font-mono mt-1`} data-testid="override-end"/>
                   </label>
-                  <label className="text-[11px] text-muted-foreground sm:col-span-2">Break min
-                    <input type="number" min="0" max="600" inputMode="numeric" placeholder="Optional" value={override.break_minutes}
+                  <label className="text-[11px] text-muted-foreground sm:col-span-2">{t("timings.breakMin")}
+                    <input type="number" min="0" max="600" inputMode="numeric" placeholder={t("timings.optional")} value={override.break_minutes}
                       onChange={e => setOverride(o => ({ ...o, break_minutes: e.target.value }))} className={`${inputCls} font-mono mt-1 sm:max-w-xs`} data-testid="override-break"/>
                   </label>
                 </>
               )}
             </div>
             <button onClick={saveOverride} disabled={busy} data-testid="timing-override-save"
-              className="w-full sm:w-auto bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">Save this day</button>
+              className="w-full sm:w-auto bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">{t("timings.saveDay")}</button>
             <div className="divide-y divide-border max-h-64 overflow-y-auto" data-testid="override-list">
               {overrides.map(o => (
                 <div key={o.date} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                   <div className="min-w-0">
                     <div className="font-mono">{o.date}</div>
-                    <div className="text-xs text-muted-foreground">{o.working ? `${o.start} – ${o.end}${o.break_minutes != null ? ` · break ${o.break_minutes}m` : ""}` : "Day off"}</div>
+                    <div className="text-xs text-muted-foreground">{o.working ? `${o.start} – ${o.end}${o.break_minutes != null ? ` · ${t("timings.breakLine", { mins: o.break_minutes })}` : ""}` : t("timings.dayOff")}</div>
                   </div>
-                  <button onClick={() => removeOverride(o.date)} className="text-[10px] label-overline shrink-0" data-testid={`override-remove-${o.date}`}>Remove</button>
+                  <button onClick={() => removeOverride(o.date)} className="text-[10px] label-overline shrink-0" data-testid={`override-remove-${o.date}`}>{t("docs.remove")}</button>
                 </div>
               ))}
-              {overrides.length === 0 && <div className="py-3 text-sm text-muted-foreground">No one-day timings.</div>}
+              {overrides.length === 0 && <div className="py-3 text-sm text-muted-foreground">{t("timings.noOverrides")}</div>}
             </div>
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-copy">
-              <div className="flex items-center gap-2"><Copy size={15} weight="bold"/><span className="label-overline">Copy to people</span></div>
-              <p className="text-xs text-muted-foreground">Copies the saved weekly timing. Each person's one-day overrides stay as they are.</p>
-              <input value={copyQ} onChange={e => setCopyQ(e.target.value)} placeholder="Search" className={inputCls} data-testid="timing-copy-search"/>
+              <div className="flex items-center gap-2"><Copy size={15} weight="bold"/><span className="label-overline">{t("timings.copy")}</span></div>
+              <p className="text-xs text-muted-foreground">{t("timings.copyHelp")}</p>
+              <input value={copyQ} onChange={e => setCopyQ(e.target.value)} placeholder={t("timings.search")} className={inputCls} data-testid="timing-copy-search"/>
               <div className="max-h-52 overflow-y-auto border border-border divide-y divide-border">
                 {copyList.map(e => (
                   <label key={e.user_id} className="flex items-center gap-2 px-3 py-2.5 text-sm min-h-11">
@@ -310,42 +314,42 @@ export default function TimingsTab({ isAdmin, currentUserId }) {
                     <span className="min-w-0 truncate">{e.name}</span>
                   </label>
                 ))}
-                {copyList.length === 0 && <div className="p-3 text-sm text-muted-foreground">No one else to copy to.</div>}
+                {copyList.length === 0 && <div className="p-3 text-sm text-muted-foreground">{t("timings.noCopy")}</div>}
               </div>
               <button onClick={copyTo} disabled={busy || !saved} data-testid="timing-copy-save"
-                className="w-full border border-border px-4 py-3 text-sm hover:bg-secondary disabled:opacity-50">Copy saved timing</button>
+                className="w-full border border-border px-4 py-3 text-sm hover:bg-secondary disabled:opacity-50">{t("timings.copySaved")}</button>
             </section>
 
             <section className="border border-border bg-card p-4 space-y-3" data-testid="timing-bulk">
-              <div className="flex items-center gap-2"><UsersThree size={15} weight="bold"/><span className="label-overline">Branch or team</span></div>
-              <p className="text-xs text-muted-foreground">Applies the weekly timing shown above. Choose a branch, a department, or both (people in that branch and department). One-day overrides stay.</p>
-              <label className="block text-[11px] text-muted-foreground">Branch
+              <div className="flex items-center gap-2"><UsersThree size={15} weight="bold"/><span className="label-overline">{t("timings.bulk")}</span></div>
+              <p className="text-xs text-muted-foreground">{t("timings.bulkHelp")}</p>
+              <label className="block text-[11px] text-muted-foreground">{t("dir.branch")}
                 <select value={site} onChange={e => setSite(e.target.value)} className={`${inputCls} mt-1`} data-testid="timing-bulk-branch">
-                  <option value="">Any branch</option>
+                  <option value="">{t("timings.anyBranch")}</option>
                   {org.sites.map(s => <option key={s.unit_id} value={s.name}>{s.name}</option>)}
                 </select>
               </label>
-              <label className="block text-[11px] text-muted-foreground">Department
+              <label className="block text-[11px] text-muted-foreground">{t("dir.department")}
                 <select value={department} onChange={e => setDepartment(e.target.value)} className={`${inputCls} mt-1`} data-testid="timing-bulk-department">
-                  <option value="">Any department</option>
+                  <option value="">{t("timings.anyDept")}</option>
                   {org.departments.map(d => <option key={d.unit_id} value={d.name}>{d.name}</option>)}
                 </select>
               </label>
               <button onClick={applyBulk} disabled={busy} data-testid="timing-apply"
-                className="w-full bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">Apply to branch / team</button>
+                className="w-full bg-foreground text-background px-4 py-3 text-sm hover:bg-primary disabled:opacity-50">{t("timings.apply")}</button>
             </section>
           </div>
 
           <section className="border border-border bg-card p-4" data-testid="timing-audit">
-            <div className="label-overline mb-2">Changes</div>
+            <div className="label-overline mb-2">{t("timings.changes")}</div>
             <div className="divide-y divide-border">
               {audit.map(a => (
                 <div key={a.audit_id} className="py-2.5 text-sm" data-testid={`timing-audit-${a.audit_id}`}>
-                  <div className="font-mono text-[11px] text-muted-foreground">{istStamp(a.created_at)} IST · {a.actor_name}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">{t("timings.stamp", { when: istStamp(a.created_at), name: a.actor_name })}</div>
                   <div className="break-words">{a.summary}</div>
                 </div>
               ))}
-              {audit.length === 0 && <div className="text-sm text-muted-foreground">No timing changes yet.</div>}
+              {audit.length === 0 && <div className="text-sm text-muted-foreground">{t("timings.noChanges")}</div>}
             </div>
           </section>
         </>

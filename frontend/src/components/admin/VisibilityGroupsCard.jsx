@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { Eye, Plus, Trash } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 export default function VisibilityGroupsCard({ branches }) {
+  const { t } = useI18n();
   const [groups, setGroups] = useState([]);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState([]);
@@ -13,13 +15,13 @@ export default function VisibilityGroupsCard({ branches }) {
 
   const load = () => api.get("/admin/directory/groups")
     .then(r => setGroups(r.data.groups || []))
-    .catch(() => toast.error("Could not load visibility groups"));
+    .catch(() => toast.error(t("vis.loadFail")));
 
   useEffect(() => {
     let cancelled = false;
     api.get("/admin/directory/groups")
       .then(r => { if (!cancelled) setGroups(r.data.groups || []); })
-      .catch(() => { if (!cancelled) toast.error("Could not load visibility groups"); });
+      .catch(() => { if (!cancelled) toast.error(t("vis.loadFail")); });
     return () => { cancelled = true; };
   }, [branchKey]);
 
@@ -28,17 +30,17 @@ export default function VisibilityGroupsCard({ branches }) {
   };
 
   const create = async () => {
-    if (!name.trim()) return toast.error("Name the group");
-    if (picked.length < 2) return toast.error("Pick at least two branches");
+    if (!name.trim()) return toast.error(t("vis.needName"));
+    if (picked.length < 2) return toast.error(t("vis.needTwo"));
     setBusy(true);
     try {
       await api.post("/admin/directory/groups", { name: name.trim(), branches: picked });
       setName("");
       setPicked([]);
-      toast.success("Those branches can now see each other");
+      toast.success(t("vis.created"));
       await load();
     } catch (e) {
-      toast.error(e?.response?.data?.detail || "Could not create the group");
+      toast.error(e?.response?.data?.detail || t("vis.createFail"));
     } finally { setBusy(false); }
   };
 
@@ -47,21 +49,20 @@ export default function VisibilityGroupsCard({ branches }) {
       <div className="p-4 border-b border-border">
         <div className="flex items-center gap-2">
           <Eye size={16} weight="bold" className="text-primary"/>
-          <span className="label-overline">Who can see whom</span>
+          <span className="label-overline">{t("vis.title")}</span>
         </div>
         <p className="text-xs text-muted-foreground mt-2 max-w-2xl">
-          With no groups, staff only see their own branch. Branches in a group can see each other’s people.
-          A branch left out stays private. Groups can overlap, and the link works both ways.
+          {t("vis.help")}
         </p>
       </div>
 
       <div className="p-4 border-b border-border space-y-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="Group name, e.g. Hubli schools"
+          <input value={name} onChange={e => setName(e.target.value)} placeholder={t("vis.namePh")}
             data-testid="visibility-group-name" className="bg-background border border-border px-3 py-1.5 text-sm w-64"/>
           <button onClick={create} disabled={busy} data-testid="visibility-group-create"
             className="bg-foreground text-background px-3 py-1.5 text-sm inline-flex items-center gap-1.5 hover:bg-primary transition-colors disabled:opacity-50">
-            <Plus size={14} weight="bold"/> Create group
+            <Plus size={14} weight="bold"/> {t("vis.create")}
           </button>
         </div>
         <div className="flex flex-wrap gap-2" data-testid="visibility-group-branch-picks">
@@ -72,7 +73,7 @@ export default function VisibilityGroupsCard({ branches }) {
               {branch}
             </label>
           ))}
-          {!branchKey && <span className="text-xs text-muted-foreground">Add a branch above before linking any.</span>}
+          {!branchKey && <span className="text-xs text-muted-foreground">{t("vis.needBranch")}</span>}
         </div>
       </div>
 
@@ -82,7 +83,7 @@ export default function VisibilityGroupsCard({ branches }) {
         ))}
         {groups.length === 0 && (
           <div className="p-6 text-sm text-muted-foreground text-center" data-testid="visibility-groups-empty">
-            No groups yet. Staff only see their own branch.
+            {t("vis.empty")}
           </div>
         )}
       </div>
@@ -91,6 +92,7 @@ export default function VisibilityGroupsCard({ branches }) {
 }
 
 function GroupRow({ group, branchNames, onChanged }) {
+  const { t } = useI18n();
   const [name, setName] = useState(group.name || "");
   const [adding, setAdding] = useState("");
   const branches = group.branches || [];
@@ -102,29 +104,29 @@ function GroupRow({ group, branchNames, onChanged }) {
       if (ok) toast.success(ok);
       onChanged();
     } catch (e) {
-      toast.error(e?.response?.data?.detail || "Could not update the group");
+      toast.error(e?.response?.data?.detail || t("vis.updateFail"));
     }
   };
 
-  const removeBranch = (branch) => save({ branches: branches.filter(b => b !== branch) }, `${branch} removed`);
+  const removeBranch = (branch) => save({ branches: branches.filter(b => b !== branch) }, t("vis.branchRemoved", { name: branch }));
   const addBranch = () => {
     if (!adding) return;
     const next = adding;
     setAdding("");
-    save({ branches: [...branches, next] }, `${next} added`);
+    save({ branches: [...branches, next] }, t("vis.branchAdded", { name: next }));
   };
   const rename = () => {
     const next = name.trim();
     if (!next || next === group.name) return;
-    save({ name: next }, "Group renamed");
+    save({ name: next }, t("vis.renamed"));
   };
   const remove = async () => {
-    if (!window.confirm(`Delete the “${group.name}” group? Those branches will only see their own people, unless another group still links them.`)) return;
+    if (!window.confirm(t("vis.deleteConfirm", { name: group.name }))) return;
     try {
       await api.delete(`/admin/directory/groups/${group.group_id}`);
-      toast.success("Group deleted");
+      toast.success(t("vis.deleted"));
       onChanged();
-    } catch { toast.error("Could not delete the group"); }
+    } catch { toast.error(t("vis.deleteFail")); }
   };
 
   return (
@@ -144,19 +146,19 @@ function GroupRow({ group, branchNames, onChanged }) {
           <span key={branch} className="text-xs border border-border px-2 py-1 inline-flex items-center gap-1">
             {branch}
             <button onClick={() => removeBranch(branch)} className="text-muted-foreground hover:text-danger"
-              aria-label={`Remove ${branch}`} data-testid={`visibility-remove-${group.group_id}-${branch}`}>×</button>
+              aria-label={t("vis.removeAria", { name: branch })} data-testid={`visibility-remove-${group.group_id}-${branch}`}>×</button>
           </span>
         ))}
-        {branches.length === 0 && <span className="text-xs text-muted-foreground">No branches left in this group.</span>}
+        {branches.length === 0 && <span className="text-xs text-muted-foreground">{t("vis.noBranches")}</span>}
         {spare.length > 0 && (
           <span className="inline-flex items-center gap-1">
             <select value={adding} onChange={e => setAdding(e.target.value)} data-testid={`visibility-add-select-${group.group_id}`}
               className="bg-background border border-border px-2 py-1 text-xs">
-              <option value="">Add a branch</option>
+              <option value="">{t("vis.addBranch")}</option>
               {spare.map(branch => <option key={branch} value={branch}>{branch}</option>)}
             </select>
             <button onClick={addBranch} disabled={!adding} data-testid={`visibility-add-${group.group_id}`}
-              className="text-[10px] label-overline border border-border px-2 py-1 hover:border-primary disabled:opacity-40">Add</button>
+              className="text-[10px] label-overline border border-border px-2 py-1 hover:border-primary disabled:opacity-40">{t("vis.add")}</button>
           </span>
         )}
       </div>

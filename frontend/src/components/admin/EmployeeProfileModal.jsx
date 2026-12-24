@@ -5,14 +5,15 @@ import { toast } from "sonner";
 import AuthPhoto from "@/components/AuthPhoto";
 import { BankView } from "@/pages/ProfilePage";
 import { X } from "@phosphor-icons/react";
-
-const fmt = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "—");
+import { useI18n } from "@/lib/i18n";
 
 export default function EmployeeProfileModal({ emp, onClose }) {
+  const { t, locale } = useI18n();
   const [p, setP] = useState(null);
+  const fmt = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "—");
   useEffect(() => {
     api.get(`/admin/employees/${emp.user_id}/profile`).then(r => setP(r.data))
-      .catch(e => { toast.error(e?.response?.data?.detail || "Could not load profile"); onClose(); });
+      .catch(e => { toast.error(e?.response?.data?.detail || t("profile.loadFail")); onClose(); });
   }, [emp.user_id, onClose]);
 
   return createPortal(
@@ -29,24 +30,24 @@ export default function EmployeeProfileModal({ emp, onClose }) {
           </div>
           <button onClick={onClose} className="p-1 hover:bg-secondary" data-testid="employee-profile-close"><X size={18} weight="bold"/></button>
         </div>
-        {!p ? <div className="p-6 text-sm text-muted-foreground">Loading…</div> : (
+        {!p ? <div className="p-6 text-sm text-muted-foreground">{t("common.loading")}</div> : (
           <div className="p-5 space-y-5 text-sm">
             <div className="grid grid-cols-3 gap-3" data-testid="employee-profile-dates">
-              <div><div className="label-overline mb-1">Birthday</div>{fmt(p.dob)}</div>
-              <div><div className="label-overline mb-1">Wedding</div>{fmt(p.wedding_anniversary)}</div>
-              <div><div className="label-overline mb-1">Joined</div>{fmt(p.date_of_joining)}</div>
+              <div><div className="label-overline mb-1">{t("kind.birthday")}</div>{fmt(p.dob)}</div>
+              <div><div className="label-overline mb-1">{t("empProfile.wedding")}</div>{fmt(p.wedding_anniversary)}</div>
+              <div><div className="label-overline mb-1">{t("empProfile.joined")}</div>{fmt(p.date_of_joining)}</div>
             </div>
             <div className="grid grid-cols-2 gap-3" data-testid="employee-profile-statutory">
-              <div><div className="label-overline mb-1">EPF UAN</div><span className="font-mono">{p.epf_not_applicable ? "Not applicable" : p.uan || "—"}</span></div>
-              <div><div className="label-overline mb-1">ESI Number</div><span className="font-mono">{p.esi_not_applicable ? "Not applicable" : p.esi || "—"}</span></div>
+              <div><div className="label-overline mb-1">{t("empProfile.uan")}</div><span className="font-mono">{p.epf_not_applicable ? t("profile.notApplicable") : p.uan || "—"}</span></div>
+              <div><div className="label-overline mb-1">{t("empProfile.esi")}</div><span className="font-mono">{p.esi_not_applicable ? t("profile.notApplicable") : p.esi || "—"}</span></div>
             </div>
             <div className="border-t border-border pt-4">
-              <div className="label-overline mb-3">Bank Account</div>
-              {p.bank ? <BankView bank={p.bank}/> : <div className="text-muted-foreground">Not added yet.</div>}
-              {p.bank?.approved_by && <div className="text-[10px] text-muted-foreground mt-2">Approved by {p.bank.approved_by}</div>}
+              <div className="label-overline mb-3">{t("profile.bank")}</div>
+              {p.bank ? <BankView bank={p.bank}/> : <div className="text-muted-foreground">{t("empProfile.noBank")}</div>}
+              {p.bank?.approved_by && <div className="text-[10px] text-muted-foreground mt-2">{t("empProfile.approvedBy", { name: p.bank.approved_by })}</div>}
               {p.pending_bank && (
                 <div className="mt-3 border border-yellow-500/50 bg-yellow-500/5 p-3 text-xs" data-testid="employee-profile-pending-bank">
-                  Pending change: {p.pending_bank.account_holder} · <span className="font-mono">{p.pending_bank.account_number} · {p.pending_bank.ifsc}</span>
+                  {t("empProfile.pending", { holder: p.pending_bank.account_holder, account: p.pending_bank.account_number, ifsc: p.pending_bank.ifsc })}
                 </div>
               )}
             </div>

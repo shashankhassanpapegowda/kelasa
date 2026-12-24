@@ -16,7 +16,7 @@ const STATUS_STYLE = {
 };
 
 export default function LeavePage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [types, setTypes] = useState([]);
   const [balances, setBalances] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -188,17 +188,17 @@ export default function LeavePage() {
                         <span className={`text-[9px] font-medium px-1.5 py-0.5 ${STATUS_STYLE[r.status]}`}>{t(`status.${r.status}`)}</span>
                       </div>
                       <div className="font-mono text-sm mt-1">
-                        {fmtDay(r.start_date)} → {fmtDay(r.end_date)} <span className="text-muted-foreground">· {r.days}d{r.paid_days != null ? ` · ${r.paid_days} paid` : ""}{r.lop_days > 0 ? ` · ${r.lop_days} unpaid` : ""}</span>
+                        {fmtDay(r.start_date, locale)} → {fmtDay(r.end_date, locale)} <span className="text-muted-foreground">· {t("leave.daysLine", { days: r.days, paid: r.paid_days, unpaid: r.lop_days || 0 })}</span>
                       </div>
                       {r.reason && <div className="text-xs text-muted-foreground italic mt-1">“{r.reason}”</div>}
                       {r.status === "cancelled" && r.cancelled_by_name && (
                         <div className="text-[10px] font-mono text-muted-foreground mt-1">
-                          cancelled by {r.cancelled_by_name}
+                          {t("leave.cancelledBy", { name: r.cancelled_by_name })}
                         </div>
                       )}
                       {r.status !== "cancelled" && r.decided_by_name && (
                         <div className="text-[10px] font-mono text-muted-foreground mt-1">
-                          {r.status} by {r.decided_by_name}{r.decision_note ? ` · ${r.decision_note}` : ""}
+                          {t("leave.decidedBy", { status: t(`status.${r.status}`), name: r.decided_by_name })}{r.decision_note ? ` · ${r.decision_note}` : ""}
                         </div>
                       )}
                     </div>

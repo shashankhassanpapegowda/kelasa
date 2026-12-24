@@ -15,10 +15,15 @@ export default function ApprovalsTab({ onChange }) {
   const [notes, setNotes] = useState({});
   const [busy, setBusy] = useState(null);
   const [filter, setFilter] = useState("all");
+  const [loading, setLoading] = useState(true);
 
-  const load = () => api.get("/admin/approvals")
-    .then(r => setData(r.data))
-    .catch(() => toast.error(t("approvals.loadFail")));
+  const load = () => {
+    setLoading(true);
+    return api.get("/admin/approvals")
+      .then(r => setData(r.data))
+      .catch(() => toast.error(t("approvals.loadFail")))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => { load(); }, []);
 
   const decide = async (item, decision) => {
@@ -88,8 +93,9 @@ export default function ApprovalsTab({ onChange }) {
             </div>
           </div>
         ))}
-        {items.length === 0 && (
-          <div className="p-8 text-sm text-muted-foreground text-center" data-testid="approvals-empty">{t("approvals.empty")}</div>
+        {loading && <div className="p-8 text-sm text-muted-foreground text-center">{t("common.loading")}</div>}
+        {!loading && items.length === 0 && (
+          <div className="empty-state" data-testid="approvals-empty">{t("approvals.empty")}</div>
         )}
       </div>
     </div>

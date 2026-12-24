@@ -34,7 +34,12 @@ def _iso_day(days_ago=0):
 
 
 def _past_hm(minutes_ago):
-    stamp = datetime.now(timezone.utc).astimezone(IST) - timedelta(minutes=minutes_ago)
+    now = datetime.now(timezone.utc).astimezone(IST)
+    stamp = now - timedelta(minutes=minutes_ago)
+    if stamp.date() != now.date():
+        stamp = now.replace(hour=0, minute=max(0, now.minute - 1), second=0, microsecond=0)
+    if stamp >= now:
+        stamp = now - timedelta(minutes=1)
     return stamp.strftime("%H:%M")
 
 
@@ -189,7 +194,7 @@ class TestExistingPunchesAndQueries:
         import asyncio
         import server
         day = _iso_day()
-        check_in = f"{day}T03:40:00+00:00"
+        check_in = (datetime.now(timezone.utc) - timedelta(minutes=40)).isoformat()
         asyncio.run(server.db.attendance.insert_one({
             "record_id": "att_keep", "user_id": "emp", "date": day,
             "check_in": check_in, "check_out": None, "status": "on_duty",

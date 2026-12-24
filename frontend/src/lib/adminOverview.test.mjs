@@ -39,7 +39,7 @@ test("admin sidebar and overview copy exists in English and Kannada", () => {
   }
   assert.match(i18n, /"admin.nav.overview": "Overview"/);
   assert.match(i18n, /"admin.nav.overview": "ಅವಲೋಕನ"/);
-  assert.match(i18n, /"overview.workHrsToday": "Work Hrs Today"/);
+  assert.match(i18n, /"overview.workHrsToday": "Hours"/);
   assert.match(i18n, /"digest.title": "Morning digest"/);
   assert.match(i18n, /"digest.title": "ಬೆಳಗಿನ ಸಾರಾಂಶ"/);
 });

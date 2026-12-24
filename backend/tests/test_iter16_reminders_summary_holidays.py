@@ -204,7 +204,7 @@ class TestPayrollSummary:
 class TestHolidays:
     def test_subadmin_add_delete(self):
         date = f"2031-0{1 + int(uuid.uuid4().int % 9)}-1{uuid.uuid4().int % 9}"
-        r = requests.post(f"{BASE_URL}/api/admin/holidays", headers=H(SUB), json={"date": date, "name": "TEST_SubHoliday"})
+        r = requests.post(f"{BASE_URL}/api/admin/holidays", headers=H(SUB), json={"date": date, "name": "TEST_SubHoliday", "branches": ["Bengaluru HQ"]})
         assert r.status_code == 200, r.text
         hid = r.json()["holiday"]["holiday_id"]
         try:

@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useI18n } from "@/lib/i18n";
+import { maskAccount } from "@/lib/format";
 import DocumentVault from "@/components/DocumentVault";
 
 const inputCls = "w-full bg-background border border-border px-3 py-2 text-sm";
@@ -312,7 +313,7 @@ export const BankView = ({ bank }) => {
   <div className="grid grid-cols-2 gap-3 text-sm" data-testid="bank-current">
     <div><div className="label-overline mb-1">{t("profile.holder")}</div>{bank.account_holder}</div>
     <div><div className="label-overline mb-1">{t("profile.bankName")}</div>{bank.bank_name || "—"}</div>
-    <div><div className="label-overline mb-1">{t("profile.account")}</div><span className="font-mono">{bank.account_number}</span></div>
+    <div><div className="label-overline mb-1">{t("profile.account")}</div><span className="font-mono">{maskAccount(bank.account_number)}</span></div>
     <div><div className="label-overline mb-1">{t("profile.ifsc")}</div><span className="font-mono">{bank.ifsc}</span></div>
   </div>
   );

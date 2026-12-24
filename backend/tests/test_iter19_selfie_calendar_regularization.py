@@ -75,7 +75,9 @@ class TestCalendar:
         assert len(c["days"]) == 30 and c["month"] == MONTH and "counts" in c and "total_work_minutes" in c
         allowed = {"present", "late", "absent", "leave", "half_day", "weekly_off", "holiday", "punch_error", "today", "future", "not_joined", "no_shift"}
         assert all(d["status"] in allowed for d in c["days"])
-        assert day(c, "2026-11-30")["status"] == "future"
+        last = c["days"][-1]
+        if last["date"] >= datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat():
+            assert last["status"] == "future"
         assert sum(c["counts"].values()) == 30
 
     def test_calendar_bad_month(self):

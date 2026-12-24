@@ -279,7 +279,7 @@ export default function Dashboard() {
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
               <div className="label-overline" data-testid="dashboard-overline">{t("dash.myDay")}</div>
-              <h1 className="page-title">{new Date().toLocaleDateString(locale, { weekday:'long', day:'2-digit', month:'long' })}</h1>
+              <h1 className="page-title">{new Date().toLocaleDateString(locale || "en-IN", { weekday:'long', day:'2-digit', month:'long', timeZone: "Asia/Kolkata" })}</h1>
               {todayTiming ? (
                 <div className="mt-2 text-xs font-mono text-muted-foreground" data-testid="today-timing">
                   {todayTiming.off || !todayTiming.working
@@ -299,18 +299,7 @@ export default function Dashboard() {
           </div>
 
           <CelebrationBanner/>
-          <UnreadNoticesBanner
-            notices={hub?.notices?.unread || []}
-            onRead={() => refresh()}
-          />
           <MissedPunchBanner missed={hub?.missed_punch} onChanged={() => refresh()}/>
-
-          <div className="mt-6"><OfflineBanner detailed/></div>
-          <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
-          <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
-
-          <MonthGlance glance={hub?.month_glance}/>
-          <LeaveSnapshot leave={hub?.leave}/>
 
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">
@@ -416,6 +405,18 @@ export default function Dashboard() {
             </div>
           </div>
 
+          <UnreadNoticesBanner
+            notices={hub?.notices?.unread || []}
+            onRead={() => refresh()}
+          />
+
+          <div className="mt-6"><OfflineBanner detailed/></div>
+          <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
+          <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
+
+          <MonthGlance glance={hub?.month_glance}/>
+          <LeaveSnapshot leave={hub?.leave}/>
+
           <div className="mt-6 grid lg:grid-cols-2 gap-6 items-start">
             <QuickFieldVisit active={active} livePos={livePos || lastFixRef.current} onLogged={() => refresh()}/>
             <div className="border border-border bg-card">
@@ -486,7 +487,7 @@ export default function Dashboard() {
                     </div>
                     <div className="text-right">
                       <div className="font-mono text-sm font-semibold">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</div>
-                      <div className="text-[10px] label-overline mt-0.5">{r.status}</div>
+                      <div className="text-[10px] label-overline mt-0.5">{t(`status.${r.status}`) === `status.${r.status}` ? r.status : t(`status.${r.status}`)}</div>
                     </div>
                   </div>
                   );

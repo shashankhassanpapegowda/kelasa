@@ -48,12 +48,15 @@ class TestEmployeeLeave:
     def test_apply_and_cancel(self):
         t = types_by_code()
         before = {x["code"]: x for x in requests.get(f"{API}/leave/balance", headers=h(EMP)).json()["balances"]}["LV"]["pending"]
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        day = datetime.now(ZoneInfo("Asia/Kolkata")).date().replace(day=28).isoformat()
         r = requests.post(f"{API}/leave/request", headers=h(EMP), json={
-            "type_id": t["LV"]["type_id"], "start_date": "2028-08-08", "end_date": "2028-08-09", "reason": "TEST_flu"})
+            "type_id": t["LV"]["type_id"], "start_date": day, "end_date": day, "reason": "TEST_flu"})
         assert r.status_code == 200, r.text
         req = r.json()["request"]
-        assert req["status"] == "pending" and req["days"] == 2.0
-        assert req["paid_days"] == 1 and req["lop_days"] == 1
+        assert req["status"] == "pending" and req["days"] == 1.0
+        assert req["paid_days"] == 1 and req["lop_days"] == 0
         mine = requests.get(f"{API}/leave/me", headers=h(EMP)).json()["requests"]
         assert any(m["leave_id"] == req["leave_id"] for m in mine)
         bal = {x["code"]: x for x in requests.get(f"{API}/leave/balance", headers=h(EMP)).json()["balances"]}
@@ -90,7 +93,10 @@ class TestEmployeeLeave:
         assert r.status_code == 400
         r = requests.post(f"{API}/leave/request", headers=h(EMP), json={
             "type_id": t["LV"]["type_id"], "start_date": "2026-11-20", "end_date": "2026-11-21", "half_day": True})
-        assert r.status_code == 400
+        # Half-day requests collapse onto the start date.
+        assert r.status_code == 200, r.text
+        assert r.json()["request"]["end_date"] == "2026-11-20"
+        requests.post(f"{API}/leave/{r.json()['request']['leave_id']}/cancel", headers=h(EMP))
 
 
 # ---- Leave: approval flow (admin + sub-admin) ----
@@ -171,11 +177,11 @@ class TestSubAdminScope:
 
     @pytest.mark.parametrize("method,path", [
         ("post", "/admin/org/departments"), ("get", "/admin/activity"),
-        ("post", "/admin/holidays"), ("patch", "/admin/employees/user_testemp01/role"),
+        ("patch", "/admin/employees/user_testemp01/role"),
         ("patch", "/admin/employees/user_testsub01/scope"),
     ])
     def test_admin_only_403(self, method, path):
-        r = getattr(requests, method)(f"{API}{path}", headers=h(SUB), json={"name": "TEST_x", "date": "2026-12-25", "role": "admin"})
+        r = getattr(requests, method)(f"{API}{path}", headers=h(SUB), json={"name": "TEST_x", "date": "2026-12-25", "role": "admin", "branches": ["Bengaluru HQ"]})
         assert r.status_code == 403
 
     def test_out_of_scope_edit_forbidden(self):

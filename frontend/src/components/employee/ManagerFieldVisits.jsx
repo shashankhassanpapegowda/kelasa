@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import AuthPhoto from "@/components/AuthPhoto";
 
@@ -7,6 +8,8 @@ const todayStr = () => new Date().toLocaleDateString("en-CA");
 
 export default function ManagerFieldVisits() {
   const { t, locale } = useI18n();
+  const { user } = useAuth();
+  const help = user?.role === "admin" ? t("hub.managerVisitsHelpAdmin") : t("hub.managerVisitsHelp");
   const [date, setDate] = useState(todayStr());
   const [visits, setVisits] = useState([]);
   const [branch, setBranch] = useState("");
@@ -26,7 +29,7 @@ export default function ManagerFieldVisits() {
       <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
         <div>
           <div className="label-overline">{t("hub.managerVisits")}</div>
-          <p className="text-xs text-muted-foreground mt-1">{t("hub.managerVisitsHelp")}</p>
+          <p className="text-xs text-muted-foreground mt-1">{help}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="manager-visits-date"

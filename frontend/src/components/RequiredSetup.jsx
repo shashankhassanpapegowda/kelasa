@@ -106,13 +106,15 @@ function RequiredSetupScreen({ user, setUser, push, setPush, showConsoleLink, on
       setPush((prev) => ({ ...prev, permission }));
       if (permission !== "granted") return;
       const sub = await enablePush();
+      if (!sub) throw new Error(t("setup.pushFail"));
       const { data } = await api.get("/push/status", { params: { endpoint: sub.endpoint } });
       if (!data?.this_device) throw new Error(t("setup.pushNotRegistered"));
       setPush((prev) => ({ ...prev, permission: "granted", subscribed: true }));
       toast.success(t("setup.pushDone"));
     } catch (err) {
       const permission = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
-      setPush((prev) => ({ ...prev, permission }));
+      const pushBroken = /push/i.test(String(err?.message || "")) || err?.name === "AbortError" || err?.name === "NotSupportedError";
+      setPush((prev) => ({ ...prev, permission, pushSupported: pushBroken ? false : prev.pushSupported }));
       if (permission !== "denied") {
         toast.error(err?.response?.data?.detail || err?.message || t("setup.pushFail"));
       }

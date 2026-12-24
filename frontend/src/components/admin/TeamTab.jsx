@@ -9,7 +9,8 @@ import { fmtDuration } from "@/lib/format";
 import { UserPlus, PencilSimple, Trash, X, MagnifyingGlass, Clock as ClockIcon, Buildings, Key, IdentificationCard } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 
-const ROLE_LABEL = { admin: "ADMIN", sub_admin: "SUB-ADMIN", employee: "EMPLOYEE" };
+const ROLE_KEY = { admin: "role.admin", sub_admin: "role.sub_admin", employee: "role.employee" };
+const DAY_KEYS = ["cal.mon", "cal.tue", "cal.wed", "cal.thu", "cal.fri", "cal.sat", "cal.sun"];
 
 export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFocused }) {
   const { t } = useI18n();
@@ -30,7 +31,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
       const [e, o] = await Promise.all([api.get("/admin/employees"), api.get("/admin/org")]);
       setEmployees(e.data.employees || []);
       setOrg(o.data);
-    } catch { toast.error("Failed to load team"); }
+    } catch { toast.error(t("team.loadFail")); }
     finally { setLoading(false); }
   };
 
@@ -53,7 +54,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
 
   const act = async (fn, msg) => {
     try { await fn(); toast.success(msg); refresh(); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Action failed"); }
+    catch (e) { toast.error(e?.response?.data?.detail || t("team.actionFail")); }
   };
 
   const [removing, setRemoving] = useState(null);
@@ -61,7 +62,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
   const confirmRemove = () => {
     const emp = removing;
     setRemoving(null);
-    act(() => api.delete(`/admin/employees/${emp.user_id}`), `${emp.name} removed`);
+    act(() => api.delete(`/admin/employees/${emp.user_id}`), t("team.removed", { name: emp.name }));
   };
 
   return (
@@ -70,30 +71,30 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
       <div className="border border-border bg-card">
         <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
-            <span className="label-overline">Team Directory</span>
+            <span className="label-overline">{t("team.directory")}</span>
             <span className="font-mono text-xs text-muted-foreground">{filtered.length}/{employees.length}</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative w-full sm:w-56">
               <MagnifyingGlass size={14} weight="bold" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email, code" data-testid="team-search"
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder={t("team.searchPh")} data-testid="team-search"
                 className="bg-background border border-border pl-8 pr-3 py-1.5 text-sm w-full"/>
             </div>
             <select value={dept} onChange={e => setDept(e.target.value)} data-testid="team-dept-filter"
               className="bg-background border border-border px-2 py-1.5 text-sm">
-              <option value="all">All departments</option>
+              <option value="all">{t("dir.allDepts")}</option>
               {org.departments.map(d => <option key={d.unit_id} value={d.name}>{d.name}</option>)}
-              <option value="none">Unassigned</option>
+              <option value="none">{t("admin.unassigned")}</option>
             </select>
             <select value={branch} onChange={e => setBranch(e.target.value)} data-testid="team-branch-filter"
               className="bg-background border border-border px-2 py-1.5 text-sm">
-              <option value="all">All branches</option>
+              <option value="all">{t("dir.allBranches")}</option>
               {org.sites.map(s => <option key={s.unit_id} value={s.name}>{s.name}</option>)}
-              <option value="none">No branch</option>
+              <option value="none">{t("proxy.noBranch")}</option>
             </select>
             <button onClick={() => setAdding(true)} data-testid="add-employee-btn"
               className="bg-foreground text-background px-3 py-1.5 text-sm inline-flex items-center gap-2 hover:bg-primary transition-colors">
-              <UserPlus size={15} weight="bold"/> Add Employee
+              <UserPlus size={15} weight="bold"/> {t("team.add")}
             </button>
           </div>
         </div>
@@ -109,27 +110,27 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
                 <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium truncate">{emp.name}</span>
-                  {emp.is_on_duty && !emp.on_break && <Tag className="bg-ok text-black">ON DUTY</Tag>}
-                  {emp.on_break && <Tag className="bg-yellow-400 text-black">ON BREAK</Tag>}
-                  {emp.role !== "employee" && <Tag className="border border-border">{ROLE_LABEL[emp.role]}</Tag>}
-                  {emp.field_staff && <Tag className="bg-primary/15 text-primary">FIELD STAFF</Tag>}
+                  {emp.is_on_duty && !emp.on_break && <Tag className="bg-ok text-black">{t("dash.onDuty")}</Tag>}
+                  {emp.on_break && <Tag className="bg-yellow-400 text-black">{t("dash.onBreak")}</Tag>}
+                  {emp.role !== "employee" && <Tag className="border border-border">{t(ROLE_KEY[emp.role] || emp.role)}</Tag>}
+                  {emp.field_staff && <Tag className="bg-primary/15 text-primary">{t("team.fieldStaff")}</Tag>}
                   {emp.can_mark_proxy_attendance && <Tag className="bg-[#E0E7FF] text-[#3730A3]">{t("proxy.staffTag")}</Tag>}
-                  {emp.tracking_mode === "always_on" && <span title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."><Tag className="bg-primary text-white">24/7</Tag></span>}
-                  {emp.pending_invite && <Tag className="bg-secondary text-foreground">INVITE PENDING</Tag>}
-                  {!emp.has_password && <Tag className="bg-danger/15 text-danger">NO PASSWORD</Tag>}
-                  {emp.must_change_password && emp.has_password && <Tag className="bg-yellow-400 text-black">TEMP PASSWORD</Tag>}
+                  {emp.tracking_mode === "always_on" && <span title={t("team.trackingHint")}><Tag className="bg-primary text-white">24/7</Tag></span>}
+                  {emp.pending_invite && <Tag className="bg-secondary text-foreground">{t("team.invitePending")}</Tag>}
+                  {!emp.has_password && <Tag className="bg-danger/15 text-danger">{t("team.noPassword")}</Tag>}
+                  {emp.must_change_password && emp.has_password && <Tag className="bg-yellow-400 text-black">{t("team.tempPassword")}</Tag>}
                 </div>
                 <div className="text-xs text-muted-foreground truncate">{emp.email}</div>
                 <div className="text-[10px] font-mono text-muted-foreground mt-1 flex items-center gap-1.5 flex-wrap">
                   <Buildings size={11} weight="bold"/>
-                  <span>{emp.site || "No branch"}{emp.department ? ` · ${emp.department}` : ""}</span>
+                  <span>{emp.site || t("proxy.noBranch")}{emp.department ? ` · ${emp.department}` : ""}</span>
                   {emp.designation && <span>· {emp.designation}</span>}
                 </div>
                 <div className="text-[10px] font-mono text-muted-foreground mt-0.5 flex items-center gap-1.5">
                   <ClockIcon size={11} weight="bold"/>
-                  {emp.shift_start ? `${emp.shift_start}${emp.shift_end ? ` – ${emp.shift_end}` : ""}` : <span className="italic text-yellow-700">No shift set</span>}
+                  {emp.shift_start ? `${emp.shift_start}${emp.shift_end ? ` – ${emp.shift_end}` : ""}` : <span className="italic text-yellow-700">{t("team.noShift")}</span>}
                   <span className="mx-1">·</span>
-                  <span>Break {emp.break_max_minutes ?? 60}m</span>
+                  <span>{t("team.breakMins", { mins: emp.break_max_minutes ?? 60 })}</span>
                 </div>
               </div>
               </div>
@@ -137,34 +138,34 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
                 <div className="font-mono text-sm">{fmtDuration(emp.today_minutes)}</div>
                 <div className="flex items-center gap-2 mt-1 xl:justify-end flex-wrap">
                   <button onClick={() => setViewing(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`profile-emp-${emp.user_id}`}>
-                    <IdentificationCard size={11} weight="bold"/> PROFILE
+                    <IdentificationCard size={11} weight="bold"/> {t("team.profile")}
                   </button>
                   {(isAdmin || (emp.user_id !== currentUserId && emp.role === "employee")) && (
                     <button onClick={() => { sessionStorage.setItem("kelasa.timingUser", emp.user_id); window.location.hash = "timings"; }}
                       className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`timing-emp-${emp.user_id}`}>
-                      <ClockIcon size={10} weight="bold"/> TIMING
+                      <ClockIcon size={10} weight="bold"/> {t("team.timing")}
                     </button>
                   )}
                   {(isAdmin || emp.user_id !== currentUserId) && (
                     <button onClick={() => setEditing(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`edit-emp-${emp.user_id}`}>
-                      <PencilSimple size={10} weight="bold"/> EDIT
+                      <PencilSimple size={10} weight="bold"/> {t("common.edit")}
                     </button>
                   )}
                   {(isAdmin || emp.user_id !== currentUserId) && (
                     <button onClick={() => setPasswordFor(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`set-password-${emp.user_id}`}>
-                      <Key size={10} weight="bold"/> {emp.has_password ? "RESET PASSWORD" : "SET PASSWORD"}
+                      <Key size={10} weight="bold"/> {emp.has_password ? t("team.resetPassword") : t("team.setPassword")}
                     </button>
                   )}
                   {isAdmin && (
-                    <button onClick={() => act(() => api.patch(`/admin/employees/${emp.user_id}/tracking_mode`, { tracking_mode: emp.tracking_mode === "always_on" ? "duty_only" : "always_on" }), "Tracking mode updated")}
-                      title="24/7 = location is tracked all the time. Duty only = tracked only between check-in and check-out."
+                    <button onClick={() => act(() => api.patch(`/admin/employees/${emp.user_id}/tracking_mode`, { tracking_mode: emp.tracking_mode === "always_on" ? "duty_only" : "always_on" }), t("team.trackingUpdated"))}
+                      title={t("team.trackingHint")}
                       className="text-[10px] label-overline hover:text-primary" data-testid={`toggle-tracking-${emp.user_id}`}>
-                      {emp.tracking_mode === "always_on" ? "→ DUTY ONLY" : "→ 24/7"}
+                      {emp.tracking_mode === "always_on" ? t("team.toDutyOnly") : t("team.toAlwaysOn")}
                     </button>
                   )}
                   {(emp.user_id !== currentUserId || (isAdmin && emp.role === "employee")) && (
                     <details className="relative" data-testid={`more-emp-${emp.user_id}`}>
-                      <summary className="list-none cursor-pointer text-[10px] label-overline hover:text-foreground">MORE ▾</summary>
+                      <summary className="list-none cursor-pointer text-[10px] label-overline hover:text-foreground">{t("team.more")}</summary>
                       <div className="mt-1 z-20 bg-card border border-border shadow-lg w-full xl:absolute xl:right-0 xl:mt-1 xl:min-w-[200px] xl:w-56">
                         {isAdmin && emp.role === "employee" && (
                           <button
@@ -198,7 +199,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
                         )}
                         {emp.user_id !== currentUserId && (
                           <button onClick={() => removeEmployee(emp)} className="w-full text-left px-3 py-2 text-xs text-danger hover:bg-danger/10 inline-flex items-center gap-1.5" data-testid={`delete-emp-${emp.user_id}`}>
-                            <Trash size={12} weight="bold"/> Remove employee
+                            <Trash size={12} weight="bold"/> {t("team.remove")}
                           </button>
                         )}
                       </div>
@@ -208,7 +209,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
               </div>
             </div>
           ))}
-          {filtered.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">No employees match this filter.</div>}
+          {filtered.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">{t("team.empty")}</div>}
         </div>
       </div>
 
@@ -217,9 +218,9 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
           onSave={async (form) => {
             try {
               await api.post("/admin/employees", form);
-              toast.success(`${form.name} added — they can sign in with ${form.email}`);
+              toast.success(t("team.added", { name: form.name, email: form.email }));
               setAdding(false); refresh();
-            } catch (e) { toast.error(e?.response?.data?.detail || "Could not add employee"); }
+            } catch (e) { toast.error(e?.response?.data?.detail || t("team.addFail")); }
           }}/>
       )}
 
@@ -228,9 +229,9 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
           onSave={async (password) => {
             try {
               await api.patch(`/admin/employees/${passwordFor.user_id}/password`, { password });
-              toast.success(`Password set for ${passwordFor.name} — share it with them, they'll be asked to change it`);
+              toast.success(t("team.passwordSet", { name: passwordFor.name }));
               setPasswordFor(null); refresh();
-            } catch (e) { toast.error(e?.response?.data?.detail || "Could not set password"); }
+            } catch (e) { toast.error(e?.response?.data?.detail || t("team.passwordFail")); }
           }}/>
       )}
 
@@ -248,9 +249,9 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
               if (isAdmin && role && role !== editing.role) {
                 await api.patch(`/admin/employees/${editing.user_id}/role`, { role });
               }
-              toast.success(`${editing.name} updated`);
+              toast.success(t("team.updated", { name: editing.name }));
               setEditing(null); refresh();
-            } catch (e) { toast.error(e?.response?.data?.detail || "Update failed"); }
+            } catch (e) { toast.error(e?.response?.data?.detail || t("team.updateFail")); }
           }}/>
       )}
     </div>
@@ -288,27 +289,28 @@ function Modal({ title, subtitle, onClose, children, testid, wide = false }) {
 }
 
 function SetPasswordModal({ emp, onClose, onSave }) {
+  const { t } = useI18n();
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const submit = () => {
-    if (pw.trim().length < 8) return setErr("At least 8 characters");
+    if (pw.trim().length < 8) return setErr(t("pw.min"));
     onSave(pw.trim());
   };
   return (
-    <Modal title={emp.has_password ? "Reset Password" : "Set Password"} subtitle={emp.name} onClose={onClose} testid="set-password-modal">
+    <Modal title={emp.has_password ? t("team.resetTitle") : t("team.setTitle")} subtitle={emp.name} onClose={onClose} testid="set-password-modal">
       <div className="p-5 space-y-4">
-        <Field label="Temporary password">
+        <Field label={t("pw.temp")}>
           <input type="text" value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} className={`${inputCls} font-mono`}
-            placeholder="At least 8 characters" data-testid="temp-password-input" autoFocus/>
+            placeholder={t("pw.min")} data-testid="temp-password-input" autoFocus/>
         </Field>
         {err && <p className="text-sm text-danger" data-testid="set-password-error">{err}</p>}
         <p className="text-[11px] text-muted-foreground">
-          Share this with {emp.name.split(" ")[0]} directly. They'll be asked to set their own password the first time they sign in, and any active session of theirs is signed out now.
+          {t("team.shareHelp", { name: emp.name.split(" ")[0] })}
         </p>
         <div className="flex items-center gap-2">
           <button onClick={submit} data-testid="save-password-btn"
-            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">Save Password</button>
-          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">Cancel</button>
+            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">{t("team.savePassword")}</button>
+          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">{t("common.cancel")}</button>
         </div>
       </div>
     </Modal>
@@ -316,6 +318,7 @@ function SetPasswordModal({ emp, onClose, onSave }) {
 }
 
 function EmployeeFormModal({ org, isAdmin, onClose, onSave }) {
+  const { t } = useI18n();
   const [f, setF] = useState({
     name: "", email: "", department: "", site: "", manager_id: "", designation: "",
     phone: "", employee_code: "", role: "employee", password: "", shift_start: "", shift_end: "", break_max_minutes: 60,
@@ -324,12 +327,12 @@ function EmployeeFormModal({ org, isAdmin, onClose, onSave }) {
   });
   const set = (k) => (e) => setF(prev => ({ ...prev, [k]: e.target.value }));
   const save = () => {
-    if (!f.name.trim() || !f.email.trim()) return toast.error("Name and work email are required");
-    if ((f.password || "").length < 8) return toast.error("Set a first password of at least 8 characters");
-    if (!f.epf_not_applicable && !/^\d{12}$/.test(f.uan.replace(/\s/g, ""))) return toast.error("PF UAN must be 12 digits, or mark PF as not applicable");
+    if (!f.name.trim() || !f.email.trim()) return toast.error(t("team.needNameEmail"));
+    if ((f.password || "").length < 8) return toast.error(t("team.needPassword"));
+    if (!f.epf_not_applicable && !/^\d{12}$/.test(f.uan.replace(/\s/g, ""))) return toast.error(t("team.needUan"));
     const esi = f.esi.replace(/\s/g, "");
-    if (!f.esi_not_applicable && !/^\d{10}$|^\d{17}$/.test(esi)) return toast.error("ESI number must be 10 or 17 digits, or mark ESI as not applicable");
-    if (!f.account_number.replace(/\s/g, "") || !f.ifsc.trim() || !f.bank_name.trim()) return toast.error("Account number, IFSC and bank name are required");
+    if (!f.esi_not_applicable && !/^\d{10}$|^\d{17}$/.test(esi)) return toast.error(t("team.needEsi"));
+    if (!f.account_number.replace(/\s/g, "") || !f.ifsc.trim() || !f.bank_name.trim()) return toast.error(t("team.needBank"));
     onSave({
       ...f,
       break_max_minutes: Number(f.break_max_minutes) || 60,
@@ -339,75 +342,75 @@ function EmployeeFormModal({ org, isAdmin, onClose, onSave }) {
     });
   };
   return (
-    <Modal title="Add Employee" subtitle="Job record, PF, ESI and bank account" onClose={onClose} testid="add-employee-modal" wide>
+    <Modal title={t("team.addTitle")} subtitle={t("team.addSubtitle")} onClose={onClose} testid="add-employee-modal" wide>
       <div className="p-5 space-y-4">
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Full Name"><input value={f.name} onChange={set("name")} className={inputCls} data-testid="new-emp-name"/></Field>
-          <Field label="Work Email"><input value={f.email} onChange={set("email")} type="email" className={inputCls} data-testid="new-emp-email"/></Field>
-          <Field label="First Password"><input value={f.password} onChange={set("password")} type="text" placeholder="At least 8 characters" className={`${inputCls} font-mono`} data-testid="new-emp-password"/></Field>
-          <Field label="Employee Code"><input value={f.employee_code} onChange={set("employee_code")} className={inputCls} data-testid="new-emp-code"/></Field>
-          <Field label="Phone"><input value={f.phone} onChange={set("phone")} className={inputCls} data-testid="new-emp-phone"/></Field>
-          <Field label="Department">
+          <Field label={t("team.fullName")}><input value={f.name} onChange={set("name")} className={inputCls} data-testid="new-emp-name"/></Field>
+          <Field label={t("login.email")}><input value={f.email} onChange={set("email")} type="email" className={inputCls} data-testid="new-emp-email"/></Field>
+          <Field label={t("team.firstPassword")}><input value={f.password} onChange={set("password")} type="text" placeholder={t("pw.min")} className={`${inputCls} font-mono`} data-testid="new-emp-password"/></Field>
+          <Field label={t("dir.code")}><input value={f.employee_code} onChange={set("employee_code")} className={inputCls} data-testid="new-emp-code"/></Field>
+          <Field label={t("dir.phone")}><input value={f.phone} onChange={set("phone")} className={inputCls} data-testid="new-emp-phone"/></Field>
+          <Field label={t("dir.department")}>
             <select value={f.department} onChange={set("department")} className={inputCls} data-testid="new-emp-dept">
               <option value="">—</option>
               {org.departments.map(d => <option key={d.unit_id} value={d.name}>{d.name}</option>)}
             </select>
           </Field>
-          <Field label="Branch">
+          <Field label={t("dir.branch")}>
             <select value={f.site} onChange={set("site")} className={inputCls} data-testid="new-emp-site">
               <option value="">—</option>
               {org.sites.map(s => <option key={s.unit_id} value={s.name}>{s.name}</option>)}
             </select>
           </Field>
-          <Field label="Designation"><input value={f.designation} onChange={set("designation")} className={inputCls} data-testid="new-emp-designation"/></Field>
-          <Field label="Reports To">
+          <Field label={t("team.designation")}><input value={f.designation} onChange={set("designation")} className={inputCls} data-testid="new-emp-designation"/></Field>
+          <Field label={t("team.reportsTo")}>
             <select value={f.manager_id} onChange={set("manager_id")} className={inputCls} data-testid="new-emp-manager">
               <option value="">—</option>
               {org.managers.map(m => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
           </Field>
-          <Field label="Shift Start"><input type="time" value={f.shift_start} onChange={set("shift_start")} className={`${inputCls} font-mono`} data-testid="new-emp-shift-start"/></Field>
-          <Field label="Shift End"><input type="time" value={f.shift_end} onChange={set("shift_end")} className={`${inputCls} font-mono`} data-testid="new-emp-shift-end"/></Field>
+          <Field label={t("team.shiftStart")}><input type="time" value={f.shift_start} onChange={set("shift_start")} className={`${inputCls} font-mono`} data-testid="new-emp-shift-start"/></Field>
+          <Field label={t("team.shiftEnd")}><input type="time" value={f.shift_end} onChange={set("shift_end")} className={`${inputCls} font-mono`} data-testid="new-emp-shift-end"/></Field>
           {isAdmin && (
-            <Field label="Access Level">
+            <Field label={t("team.accessLevel")}>
               <select value={f.role} onChange={set("role")} className={inputCls} data-testid="new-emp-role">
-                <option value="employee">Employee</option>
-                <option value="sub_admin">Sub-admin</option>
-                <option value="admin">Admin</option>
+                <option value="employee">{t("team.roleEmployee")}</option>
+                <option value="sub_admin">{t("team.roleSubAdmin")}</option>
+                <option value="admin">{t("team.roleAdmin")}</option>
               </select>
             </Field>
           )}
         </div>
         <div className="border border-border p-3 space-y-3" data-testid="new-emp-payroll">
-          <div className="label-overline">Payroll details</div>
+          <div className="label-overline">{t("team.payrollDetails")}</div>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="PF UAN">
+            <Field label={t("team.pfUan")}>
               <input value={f.uan} onChange={set("uan")} disabled={f.epf_not_applicable} inputMode="numeric" maxLength={14}
-                placeholder={f.epf_not_applicable ? "Not applicable" : "12 digits"} className={`${inputCls} font-mono disabled:opacity-40`} data-testid="new-emp-uan"/>
+                placeholder={f.epf_not_applicable ? t("profile.notApplicable") : t("profile.uanHint")} className={`${inputCls} font-mono disabled:opacity-40`} data-testid="new-emp-uan"/>
             </Field>
-            <Field label="ESI number">
+            <Field label={t("team.esiNumber")}>
               <input value={f.esi} onChange={set("esi")} disabled={f.esi_not_applicable} inputMode="numeric" maxLength={19}
-                placeholder={f.esi_not_applicable ? "Not applicable" : "10 or 17 digits"} className={`${inputCls} font-mono disabled:opacity-40`} data-testid="new-emp-esi"/>
+                placeholder={f.esi_not_applicable ? t("profile.notApplicable") : t("profile.esiHint")} className={`${inputCls} font-mono disabled:opacity-40`} data-testid="new-emp-esi"/>
             </Field>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={f.epf_not_applicable} data-testid="new-emp-epf-na" className="accent-[#0047FF]" onChange={e => setF(prev => ({ ...prev, epf_not_applicable: e.target.checked, uan: e.target.checked ? "" : prev.uan }))}/> PF not applicable</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={f.esi_not_applicable} data-testid="new-emp-esi-na" className="accent-[#0047FF]" onChange={e => setF(prev => ({ ...prev, esi_not_applicable: e.target.checked, esi: e.target.checked ? "" : prev.esi }))}/> ESI not applicable</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={f.epf_not_applicable} data-testid="new-emp-epf-na" className="accent-[#0047FF]" onChange={e => setF(prev => ({ ...prev, epf_not_applicable: e.target.checked, uan: e.target.checked ? "" : prev.uan }))}/> {t("team.pfNa")}</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={f.esi_not_applicable} data-testid="new-emp-esi-na" className="accent-[#0047FF]" onChange={e => setF(prev => ({ ...prev, esi_not_applicable: e.target.checked, esi: e.target.checked ? "" : prev.esi }))}/> {t("team.esiNa")}</label>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Account holder"><input value={f.account_holder} onChange={set("account_holder")} placeholder="Defaults to the employee name" className={inputCls} data-testid="new-emp-account-holder"/></Field>
-            <Field label="Bank name"><input value={f.bank_name} onChange={set("bank_name")} className={inputCls} data-testid="new-emp-bank"/></Field>
-            <Field label="Account number"><input value={f.account_number} onChange={set("account_number")} inputMode="numeric" className={`${inputCls} font-mono`} data-testid="new-emp-account"/></Field>
-            <Field label="IFSC"><input value={f.ifsc} onChange={e => setF(prev => ({ ...prev, ifsc: e.target.value.toUpperCase() }))} placeholder="SBIN0001234" className={`${inputCls} font-mono`} data-testid="new-emp-ifsc"/></Field>
+            <Field label={t("team.accountHolder")}><input value={f.account_holder} onChange={set("account_holder")} placeholder={t("team.holderDefault")} className={inputCls} data-testid="new-emp-account-holder"/></Field>
+            <Field label={t("team.bankName")}><input value={f.bank_name} onChange={set("bank_name")} className={inputCls} data-testid="new-emp-bank"/></Field>
+            <Field label={t("team.accountNumber")}><input value={f.account_number} onChange={set("account_number")} inputMode="numeric" className={`${inputCls} font-mono`} data-testid="new-emp-account"/></Field>
+            <Field label={t("profile.ifsc")}><input value={f.ifsc} onChange={e => setF(prev => ({ ...prev, ifsc: e.target.value.toUpperCase() }))} placeholder="SBIN0001234" className={`${inputCls} font-mono`} data-testid="new-emp-ifsc"/></Field>
           </div>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Share the first password with them directly — they sign in with this email and are asked to set their own password straight away. PF, ESI and the bank account are saved now, so salary can be paid without a second step.
+          {t("team.addHelp")}
         </p>
         <div className="flex items-center gap-2 pt-1">
           <button onClick={save} data-testid="save-new-emp"
-            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">Add to Team</button>
-          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">Cancel</button>
+            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">{t("team.addToTeam")}</button>
+          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">{t("common.cancel")}</button>
         </div>
       </div>
     </Modal>
@@ -415,6 +418,7 @@ function EmployeeFormModal({ org, isAdmin, onClose, onSave }) {
 }
 
 function EmployeeEditModal({ emp, org, isAdmin, onClose, onSave }) {
+  const { t } = useI18n();
   const [shift, setShift] = useState({
     shift_start: emp.shift_start || "", shift_end: emp.shift_end || "", break_max_minutes: emp.break_max_minutes ?? 60,
     weekly_off: emp.weekly_off ?? [6],
@@ -427,54 +431,54 @@ function EmployeeEditModal({ emp, org, isAdmin, onClose, onSave }) {
   const [fieldStaff, setFieldStaff] = useState(!!emp.field_staff);
   const setAs = (k) => (e) => setA(prev => ({ ...prev, [k]: e.target.value }));
   return (
-    <Modal title="Employee Settings" subtitle={emp.name} onClose={onClose} testid="edit-employee-modal">
+    <Modal title={t("team.settings")} subtitle={emp.name} onClose={onClose} testid="edit-employee-modal">
       <div className="p-5 space-y-4">
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Full Name"><input value={a.name} onChange={setAs("name")} className={inputCls} data-testid="edit-emp-name"/></Field>
-          <Field label="Work Email"><input type="email" value={a.email} onChange={setAs("email")} placeholder="name@company.com" className={inputCls} data-testid="edit-emp-email"/></Field>
-          <Field label="Shift Start"><input type="time" value={shift.shift_start} onChange={e => setShift(s => ({ ...s, shift_start: e.target.value }))} className={`${inputCls} font-mono`} data-testid="shift-start-input"/></Field>
-          <Field label="Shift End"><input type="time" value={shift.shift_end} onChange={e => setShift(s => ({ ...s, shift_end: e.target.value }))} className={`${inputCls} font-mono`} data-testid="shift-end-input"/></Field>
-          <Field label="Break Limit (min)"><input type="number" min="0" max="600" value={shift.break_max_minutes} onChange={e => setShift(s => ({ ...s, break_max_minutes: parseInt(e.target.value || "0", 10) }))} className={`${inputCls} font-mono`} data-testid="break-max-input"/></Field>
+          <Field label={t("team.fullName")}><input value={a.name} onChange={setAs("name")} className={inputCls} data-testid="edit-emp-name"/></Field>
+          <Field label={t("login.email")}><input type="email" value={a.email} onChange={setAs("email")} placeholder={t("team.emailPh")} className={inputCls} data-testid="edit-emp-email"/></Field>
+          <Field label={t("team.shiftStart")}><input type="time" value={shift.shift_start} onChange={e => setShift(s => ({ ...s, shift_start: e.target.value }))} className={`${inputCls} font-mono`} data-testid="shift-start-input"/></Field>
+          <Field label={t("team.shiftEnd")}><input type="time" value={shift.shift_end} onChange={e => setShift(s => ({ ...s, shift_end: e.target.value }))} className={`${inputCls} font-mono`} data-testid="shift-end-input"/></Field>
+          <Field label={t("team.breakLimit")}><input type="number" min="0" max="600" value={shift.break_max_minutes} onChange={e => setShift(s => ({ ...s, break_max_minutes: parseInt(e.target.value || "0", 10) }))} className={`${inputCls} font-mono`} data-testid="break-max-input"/></Field>
           <div className="sm:col-span-2">
-            <div className="label-overline mb-1.5">Weekly Off</div>
+            <div className="label-overline mb-1.5">{t("team.weeklyOff")}</div>
             <div className="flex flex-wrap gap-1.5" data-testid="weekly-off-picker">
-              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => {
+              {DAY_KEYS.map((key, i) => {
                 const on = shift.weekly_off.includes(i);
                 return (
-                  <button type="button" key={d} data-testid={`weekly-off-${i}`}
+                  <button type="button" key={key} data-testid={`weekly-off-${i}`}
                     onClick={() => setShift(s => ({ ...s, weekly_off: on ? s.weekly_off.filter(x => x !== i) : [...s.weekly_off, i] }))}
-                    className={`px-2.5 py-1 text-xs border transition-colors ${on ? "bg-foreground text-background border-foreground" : "border-border hover:border-foreground"}`}>{d}</button>
+                    className={`px-2.5 py-1 text-xs border transition-colors ${on ? "bg-foreground text-background border-foreground" : "border-border hover:border-foreground"}`}>{t(key)}</button>
                 );
               })}
             </div>
           </div>
-          <Field label="Employee Code"><input value={a.employee_code} onChange={setAs("employee_code")} className={inputCls} data-testid="edit-emp-code"/></Field>
-          <Field label="Department">
+          <Field label={t("dir.code")}><input value={a.employee_code} onChange={setAs("employee_code")} className={inputCls} data-testid="edit-emp-code"/></Field>
+          <Field label={t("dir.department")}>
             <select value={a.department} onChange={setAs("department")} className={inputCls} data-testid="edit-emp-dept">
               <option value="">—</option>
               {org.departments.map(d => <option key={d.unit_id} value={d.name}>{d.name}</option>)}
             </select>
           </Field>
-          <Field label="Branch">
+          <Field label={t("dir.branch")}>
             <select value={a.site} onChange={setAs("site")} className={inputCls} data-testid="edit-emp-site">
               <option value="">—</option>
               {org.sites.map(s => <option key={s.unit_id} value={s.name}>{s.name}</option>)}
             </select>
           </Field>
-          <Field label="Designation"><input value={a.designation} onChange={setAs("designation")} className={inputCls} data-testid="edit-emp-designation"/></Field>
-          <Field label="Phone"><input value={a.phone} onChange={setAs("phone")} className={inputCls} data-testid="edit-emp-phone"/></Field>
-          <Field label="Reports To">
+          <Field label={t("team.designation")}><input value={a.designation} onChange={setAs("designation")} className={inputCls} data-testid="edit-emp-designation"/></Field>
+          <Field label={t("dir.phone")}><input value={a.phone} onChange={setAs("phone")} className={inputCls} data-testid="edit-emp-phone"/></Field>
+          <Field label={t("team.reportsTo")}>
             <select value={a.manager_id} onChange={setAs("manager_id")} className={inputCls} data-testid="edit-emp-manager">
               <option value="">—</option>
               {org.managers.filter(m => m.user_id !== emp.user_id).map(m => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
           </Field>
           {isAdmin && (
-            <Field label="Access Level">
+            <Field label={t("team.accessLevel")}>
               <select value={role} onChange={e => setRole(e.target.value)} className={inputCls} data-testid="edit-emp-role">
-                <option value="employee">Employee</option>
-                <option value="sub_admin">Sub-admin</option>
-                <option value="admin">Admin</option>
+                <option value="employee">{t("team.roleEmployee")}</option>
+                <option value="sub_admin">{t("team.roleSubAdmin")}</option>
+                <option value="admin">{t("team.roleAdmin")}</option>
               </select>
             </Field>
           )}
@@ -482,19 +486,19 @@ function EmployeeEditModal({ emp, org, isAdmin, onClose, onSave }) {
         <label className="flex items-start gap-3 border border-border p-3 cursor-pointer hover:bg-secondary/40" data-testid="edit-emp-field-staff">
           <input type="checkbox" checked={fieldStaff} onChange={e => setFieldStaff(e.target.checked)} className="mt-0.5 accent-[#0047FF]" data-testid="edit-emp-field-staff-checkbox"/>
           <span>
-            <span className="text-sm font-medium block">Field staff — can punch from anywhere</span>
-            <span className="text-[11px] text-muted-foreground">When off, they can punch in/out only inside a branch circle.</span>
+            <span className="text-sm font-medium block">{t("team.fieldStaffLabel")}</span>
+            <span className="text-[11px] text-muted-foreground">{t("team.fieldStaffHelp")}</span>
           </span>
         </label>
-        <p className="text-[10px] text-muted-foreground">Breaks longer than the limit are flagged as over-break. A check-in after the shift start is late.</p>
+        <p className="text-[10px] text-muted-foreground">{t("team.breakHelp")}</p>
         <div className="flex items-center gap-2 pt-1">
           <button onClick={() => {
-              if (!a.name.trim()) return toast.error("Name is required");
-              if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email.trim())) return toast.error("Enter a valid work email");
+              if (!a.name.trim()) return toast.error(t("team.needName"));
+              if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email.trim())) return toast.error(t("team.needEmail"));
               onSave({ shift, assignment: { ...a, name: a.name.trim(), email: a.email.trim() }, role, fieldStaff });
             }} data-testid="save-employee-btn"
-            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">Save Changes</button>
-          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">Cancel</button>
+            className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium">{t("team.saveChanges")}</button>
+          <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">{t("common.cancel")}</button>
         </div>
       </div>
     </Modal>

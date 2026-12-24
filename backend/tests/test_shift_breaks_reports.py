@@ -16,7 +16,7 @@ DB_NAME = os.environ.get('DB_NAME', 'test_database')
 
 # ---------------- Helpers / seed for late tests (uses UTC timezone so we control "now") ----------------
 def _break_json(image):
-    return {"lat": 12.97, "lng": 77.59, "accuracy": 15, "image_b64": image}
+    return {"lat": 12.9716, "lng": 77.5946, "accuracy": 15, "image_b64": image}
 
 
 def _seed_user(db, user_id, email, role, token, tz="UTC", shift_start=None, shift_end=None, break_max=60):
@@ -121,7 +121,7 @@ class TestLateCheckin:
         now = datetime.now(timezone.utc)
         minute_of_day = now.hour * 60 + now.minute
         r = late_client.post(f"{base_url}/api/attendance/checkin", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         assert r.status_code == 200, r.text
@@ -138,14 +138,14 @@ class TestLateCheckin:
         mongo_db.users.update_one({"user_id": "TEST_user_emp01"}, {"$set": {"shift_start": None}})
         mongo_db.attendance.delete_many({"user_id": "TEST_user_emp01"})
         r = employee_client.post(f"{base_url}/api/attendance/checkin", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         assert r.status_code == 200
         assert r.json().get("late_by_minutes") is None
         # cleanup
         employee_client.post(f"{base_url}/api/attendance/checkout", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
 
@@ -162,7 +162,7 @@ class TestBreakFlow:
 
         # check in
         r = late_client.post(f"{base_url}/api/attendance/checkin", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         assert r.status_code == 200, r.text
@@ -185,7 +185,7 @@ class TestBreakFlow:
         # Ping during break -> ok=False, skipped, no DB write
         before = mongo_db.locations.count_documents({"user_id": uid})
         rp = late_client.post(f"{base_url}/api/location/ping",
-                              json={"lat": 12.97, "lng": 77.59, "accuracy": 20})
+                              json={"lat": 12.9716, "lng": 77.5946, "accuracy": 20})
         assert rp.status_code == 200
         body = rp.json()
         assert body["ok"] is False
@@ -195,7 +195,7 @@ class TestBreakFlow:
 
         # checkout while on break -> 400
         rc = late_client.post(f"{base_url}/api/attendance/checkout", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         assert rc.status_code == 400
@@ -233,7 +233,7 @@ class TestBreakFlow:
 
         # checkout now succeeds -> net_work_minutes & over_break
         rc = late_client.post(f"{base_url}/api/attendance/checkout", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         assert rc.status_code == 200, rc.text
@@ -251,14 +251,14 @@ class TestBreakFlow:
         uid = late_employee["user_id"]
         mongo_db.attendance.delete_many({"user_id": uid})
         late_client.post(f"{base_url}/api/attendance/checkin", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
         r = late_client.post(f"{base_url}/api/attendance/break/end", json={})
         assert r.status_code == 400
         # cleanup
         late_client.post(f"{base_url}/api/attendance/checkout", json={
-            "lat": 12.97, "lng": 77.59, "accuracy": 15,
+            "lat": 12.9716, "lng": 77.5946, "accuracy": 15,
             "descriptor": [0.0] * 128, "image_b64": tiny_jpeg_b64
         })
 

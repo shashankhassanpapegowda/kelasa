@@ -6,10 +6,12 @@ import { getAccuratePosition } from "@/lib/geo";
 import BranchMapPicker from "@/components/admin/BranchMapPicker";
 import { Switch } from "@/components/ui/switch";
 import { X, MagnifyingGlass, Crosshair } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const inputCls = "w-full bg-background border border-border px-3 py-2 text-sm";
 
 export default function BranchEditModal({ branch, others, onClose, onSaved }) {
+  const { t } = useI18n();
   const [name, setName] = useState(branch.name);
   const [address, setAddress] = useState(branch.address || "");
   const [pin, setPin] = useState(branch.lat != null ? { lat: branch.lat, lng: branch.lng } : null);
@@ -23,11 +25,11 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
     setBusy(true);
     try {
       const { data } = await api.get("/admin/geocode", { params: { q: query.trim() } });
-      if (!data.result) return toast.error("Place not found — try a nearby landmark or click on the map");
+      if (!data.result) return toast.error(t("branchEdit.notFound"));
       setPin({ lat: data.result.lat, lng: data.result.lng });
       if (!address) setAddress(data.result.label);
-      if (data.result.approximate) toast.info("Showing the town centre — click the exact spot on the map");
-    } catch { toast.error("Search failed — click on the map instead"); }
+      if (data.result.approximate) toast.info(t("branchEdit.approx"));
+    } catch { toast.error(t("branchEdit.searchFail")); }
     finally { setBusy(false); }
   };
 
@@ -36,23 +38,23 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
     try {
       const g = await getAccuratePosition({ desiredAccuracy: 30, maxWait: 12000 });
       setPin({ lat: g.lat, lng: g.lng });
-      toast.success(`Pinned your location (±${Math.round(g.accuracy)} m)`);
-    } catch (e) { toast.error(e?.message || "Could not get your location"); }
+      toast.success(t("branchEdit.pinned", { metres: Math.round(g.accuracy) }));
+    } catch (e) { toast.error(e?.message || t("branchEdit.locFail")); }
     finally { setBusy(false); }
   };
 
   const save = async (clear = false) => {
     const r = Number(radius);
-    if (!clear && pin && (r < 10 || r > 10000)) return toast.error("Radius must be 10 – 10000 metres");
+    if (!clear && pin && (r < 10 || r > 10000)) return toast.error(t("branchEdit.radiusRange"));
     setBusy(true);
     try {
       const body = { name, address, leave_sandwich_lop: sandwich };
       if (clear) body.clear_geofence = true;
       else if (pin) Object.assign(body, { lat: pin.lat, lng: pin.lng, radius_m: Math.round(r) });
       await api.patch(`/admin/org/sites/${branch.unit_id}`, body);
-      toast.success(clear ? "Geofence removed" : `${name} geofence saved · ${Math.round(r)} m`);
+      toast.success(clear ? t("branchEdit.cleared") : t("branchEdit.saved", { name, metres: Math.round(r) }));
       onSaved();
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not save"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("branchEdit.saveFail")); }
     finally { setBusy(false); }
   };
 
@@ -61,7 +63,7 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
       <div className="bg-card border border-border max-w-2xl w-full my-8" onClick={(e) => e.stopPropagation()}>
         <div className="p-4 border-b border-border flex items-center justify-between">
           <div>
-            <div className="label-overline">Branch Geofence</div>
+            <div className="label-overline">{t("branchEdit.title")}</div>
             <div className="font-semibold tracking-tight mt-0.5">{branch.name}</div>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-secondary" data-testid="branch-modal-close"><X size={18} weight="bold"/></button>
@@ -69,11 +71,11 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
         <div className="p-5 space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="label-overline mb-1.5 block">Branch Name</label>
+              <label className="label-overline mb-1.5 block">{t("branchEdit.name")}</label>
               <input value={name} onChange={e => setName(e.target.value)} className={inputCls} data-testid="branch-name-input"/>
             </div>
             <div>
-              <label className="label-overline mb-1.5 block">Address (optional)</label>
+              <label className="label-overline mb-1.5 block">{t("branchEdit.address")}</label>
               <input value={address} onChange={e => setAddress(e.target.value)} className={inputCls} data-testid="branch-address-input"/>
             </div>
           </div>
@@ -81,22 +83,22 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
             <div className="relative flex-1 min-w-[200px]">
               <MagnifyingGlass size={14} weight="bold" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
               <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && search()}
-                placeholder="Search a place or address" className={`${inputCls} pl-8`} data-testid="branch-search-input"/>
+                placeholder={t("branchEdit.searchPh")} className={`${inputCls} pl-8`} data-testid="branch-search-input"/>
             </div>
-            <button onClick={search} disabled={busy} className="border border-border px-3 py-2 text-sm hover:bg-secondary disabled:opacity-50" data-testid="branch-search-btn">Find</button>
+            <button onClick={search} disabled={busy} className="border border-border px-3 py-2 text-sm hover:bg-secondary disabled:opacity-50" data-testid="branch-search-btn">{t("branchEdit.find")}</button>
             <button onClick={useMyLocation} disabled={busy} className="border border-border px-3 py-2 text-sm hover:bg-secondary inline-flex items-center gap-1.5 disabled:opacity-50" data-testid="branch-my-location-btn">
-              <Crosshair size={14} weight="bold"/> My location
+              <Crosshair size={14} weight="bold"/> {t("branchEdit.myLocation")}
             </button>
           </div>
           <BranchMapPicker pin={pin} radius={Number(radius) || 0} onPick={setPin} others={others}/>
-          <p className="text-[11px] text-muted-foreground -mt-2">Click anywhere on the map to drop the pin. Dashed circles are your other branches.</p>
+          <p className="text-[11px] text-muted-foreground -mt-2">{t("branchEdit.mapHelp")}</p>
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="label-overline">Radius</label>
+              <label className="label-overline">{t("branchEdit.radius")}</label>
               <div className="flex items-center gap-1">
                 <input type="number" min="10" max="10000" value={radius} onChange={e => setRadius(e.target.value)}
                   className="w-24 bg-background border border-border px-2 py-1 text-sm font-mono text-right" data-testid="branch-radius-input"/>
-                <span className="text-xs font-mono text-muted-foreground">m</span>
+                <span className="text-xs font-mono text-muted-foreground">{t("branchEdit.metres")}</span>
               </div>
             </div>
             <input type="range" min="10" max="2000" step="10" value={Math.min(Number(radius) || 10, 2000)} onChange={e => setRadius(e.target.value)}
@@ -105,19 +107,19 @@ export default function BranchEditModal({ branch, others, onClose, onSaved }) {
           </div>
           <div className="flex items-center justify-between gap-3 border border-border px-3 py-3">
             <div>
-              <label htmlFor="branch-sandwich-lop" className="text-sm font-medium">Holiday sandwich is loss of pay</label>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Saturdays, Mondays, and the day before, of and after a holiday are unpaid if the employee does not punch in. Other branches stay unchanged.</p>
+              <label htmlFor="branch-sandwich-lop" className="text-sm font-medium">{t("branchEdit.sandwich")}</label>
+              <p className="text-[11px] text-muted-foreground mt-0.5">{t("branchEdit.sandwichHelp")}</p>
             </div>
             <Switch id="branch-sandwich-lop" checked={sandwich} onCheckedChange={setSandwich} data-testid="branch-sandwich-lop"/>
           </div>
           <div className="flex items-center gap-2 pt-1 flex-wrap">
             <button onClick={() => save(false)} disabled={busy} data-testid="branch-save-btn"
-              className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium disabled:opacity-50">Save Geofence</button>
+              className="flex-1 bg-foreground text-background px-4 py-3 hover:bg-primary transition-colors font-medium disabled:opacity-50">{t("branchEdit.save")}</button>
             {branch.lat != null && (
               <button onClick={() => save(true)} disabled={busy} data-testid="branch-clear-btn"
-                className="border border-border px-4 py-3 hover:border-danger hover:text-danger">Remove Geofence</button>
+                className="border border-border px-4 py-3 hover:border-danger hover:text-danger">{t("branchEdit.remove")}</button>
             )}
-            <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">Cancel</button>
+            <button onClick={onClose} className="border border-border px-4 py-3 hover:bg-secondary">{t("common.cancel")}</button>
           </div>
         </div>
       </div>
