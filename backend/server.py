@@ -36,6 +36,7 @@ import selfie_retention
 import anomalies
 import audit_log
 import proxy_attendance
+import employee_hub
 from fastapi.responses import FileResponse
 from attendance_calc import shift_minutes, compute_session, session_cap, day_status, DEFAULT_WEEKLY_OFF
 from work_timing import (
@@ -2264,7 +2265,10 @@ def optional_visit_photo(user_id: str, image_b64: Optional[str]) -> Optional[str
         raise HTTPException(status_code=400, detail="Photo could not be read")
     if len(raw) > 6_000_000:
         raise HTTPException(status_code=400, detail="Photo is too large")
-    return upload_face_image(user_id, image_b64, "visit")
+    stored = employee_hub.store_visit_image(user_id, image_b64)
+    if not stored:
+        raise HTTPException(status_code=400, detail="Photo could not be read")
+    return stored
 
 async def visits_for(user_id: str, day: str) -> list:
     rows = await db.visit_logs.find(
@@ -5627,6 +5631,14 @@ async def run_checkout_reminders() -> int:
         shift_end_dt = datetime.combine(local_in.date(), end, tz)
         if local_in >= shift_end_dt or now_utc() < shift_end_dt or now_utc().astimezone(tz).date() != local_in.date():
             continue
+        # One reminder per employee per local day, even if two sessions stayed open.
+        day_already = await db.attendance.find_one({
+            "user_id": rec["user_id"], "date": rec.get("date"),
+            "checkout_reminder_sent": True, "record_id": {"$ne": rec["record_id"]},
+        }, {"_id": 1})
+        if day_already:
+            await db.attendance.update_one({"record_id": rec["record_id"]}, {"$set": {"checkout_reminder_sent": True}})
+            continue
         res = await db.attendance.update_one({"record_id": rec["record_id"], "checkout_reminder_sent": {"$ne": True}},
                                              {"$set": {"checkout_reminder_sent": True, "checkout_reminder_at": now_utc().isoformat()}})
         if not res.modified_count:
@@ -6767,6 +6779,29 @@ async def payroll_details_csv(request: Request, auth: Optional[str] = Query(None
 async def root():
     return {"message": "Kelasa API", "status": "ok"}
 
+employee_hub.configure({
+    "router": api_router,
+    "db": db,
+    "get_current_user": get_current_user,
+    "require_manager": require_manager,
+    "now_utc": now_utc,
+    "put_object": put_object,
+    "APP_NAME": APP_NAME,
+    "user_local_today": user_local_today,
+    "load_resolution": load_resolution,
+    "parse_iso": parse_iso,
+    "compute_late_minutes": compute_late_minutes,
+    "leave_balances_for": leave_balances_for,
+    "holiday_scope": holiday_scope,
+    "to_local": to_local,
+    "timing_for_user": timing_for_user,
+    "punch_local_date": punch_local_date,
+    "log_activity": log_activity,
+    "scoped_user_ids": scoped_user_ids,
+    "user_filter": user_filter,
+    "ensure_in_scope": ensure_in_scope,
+})
+
 app.include_router(api_router)
 from payroll_api import router as payroll_router, configure_payroll
 configure_payroll(
@@ -6827,6 +6862,7 @@ async def startup():
     await seed_leave_types()
     from payroll_api import ensure_payroll_indexes
     await ensure_payroll_indexes(db)
+    await employee_hub.ensure_indexes()
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
