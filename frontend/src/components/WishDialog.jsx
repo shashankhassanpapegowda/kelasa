@@ -53,13 +53,13 @@ export default function WishDialog({ c, onClose, onSent }) {
             ))}
           </div>
           <textarea value={msg} onChange={e => setMsg(e.target.value)} rows={4} maxLength={500} autoFocus
-            placeholder="Write something nice…" className="w-full bg-background border border-border px-3 py-2 text-sm" data-testid="wish-message"/>
+            placeholder={t("wish.nice")} className="w-full bg-background border border-border px-3 py-2 text-sm" data-testid="wish-message"/>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onFile}/>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => fileRef.current?.click()} className="text-[11px] border border-border px-2 py-1 inline-flex items-center gap-1 hover:border-primary" data-testid="wish-photo-btn">
-              <ImageSquare size={12} weight="bold"/> Photo
+              <ImageSquare size={12} weight="bold"/> {t("wish.photo")}
             </button>
-            {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="wish-photo-clear">Remove photo</button>}
+            {photo && <button type="button" onClick={() => setPhoto(null)} className="text-[11px] text-muted-foreground" data-testid="wish-photo-clear">{t("wish.removePhoto")}</button>}
           </div>
           <div className="flex items-end justify-between gap-3">
             <ChatNotice className="max-w-[220px]"/>

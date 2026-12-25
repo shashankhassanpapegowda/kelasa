@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { fmtAgo } from "@/lib/format";
 import { geofenceAlertSignals, hideAcknowledged, pendingGeofenceAlerts } from "@/lib/geofenceAlerts.mjs";
 import { Siren, SpeakerHigh, SpeakerSlash, Check, MapTrifold } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const POLL_MS = 15000;
 
@@ -22,6 +23,7 @@ const beep = () => {
 };
 
 export default function GeofenceAlerts({ onShowMap }) {
+  const { t } = useI18n();
   const [alerts, setAlerts] = useState([]);
   const [muted, setMuted] = useState(() => localStorage.getItem("kelasa_alert_muted") === "1");
   const seen = useRef(null);
@@ -35,8 +37,8 @@ export default function GeofenceAlerts({ onShowMap }) {
         const { fresh, escalated } = geofenceAlertSignals(seen.current, active);
         if (fresh.length || escalated.length) {
           if (localStorage.getItem("kelasa_alert_muted") !== "1") beep();
-          fresh.forEach(a => toast.error(`${a.name} left the branch area`));
-          escalated.forEach(a => toast.error(`${a.name} still outside · ${a.minutes_outside} min`));
+          fresh.forEach(a => toast.error(t("geo.left", { name: a.name })));
+          escalated.forEach(a => toast.error(t("geo.still", { name: a.name, mins: a.minutes_outside })));
         }
         seen.current = new Map(active.map(a => [a.alert_id, a.escalation_level]));
         setAlerts(active);
@@ -62,7 +64,7 @@ export default function GeofenceAlerts({ onShowMap }) {
     } catch (e) {
       acked.current.delete(a.alert_id);
       setAlerts(list => list.map(x => x.alert_id === a.alert_id ? { ...x, needs_attention: true } : x));
-      toast.error(e?.response?.data?.detail || "Could not acknowledge");
+      toast.error(e?.response?.data?.detail || t("geo.ackFail"));
     }
   };
 
@@ -74,10 +76,10 @@ export default function GeofenceAlerts({ onShowMap }) {
       <div className="p-3 border-b border-danger/30 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-danger">
           <Siren size={16} weight="fill" className="animate-pulse"/>
-          <span className="label-overline text-danger">Left branch area · {pending.length}</span>
+          <span className="label-overline text-danger">{t("geo.title", { count: pending.length })}</span>
         </div>
-        <button onClick={toggleMute} className="text-[10px] label-overline inline-flex items-center gap-1 hover:text-foreground" data-testid="geofence-alerts-mute">
-          {muted ? <SpeakerSlash size={13} weight="bold"/> : <SpeakerHigh size={13} weight="bold"/>} {muted ? "SOUND OFF" : "SOUND ON"}
+        <button onClick={toggleMute} className="text-[10px] label-overline inline-flex items-center gap-1 hover:text-foreground shrink-0" data-testid="geofence-alerts-mute">
+          {muted ? <SpeakerSlash size={13} weight="bold"/> : <SpeakerHigh size={13} weight="bold"/>} {muted ? t("geo.soundOff") : t("geo.soundOn")}
         </button>
       </div>
       <div className="divide-y divide-[#FF3B30]/20">
@@ -88,20 +90,20 @@ export default function GeofenceAlerts({ onShowMap }) {
                 {a.name}
                 {a.escalation_level > 0 && (
                   <span className="text-[9px] font-mono uppercase tracking-wider bg-danger text-white px-1.5 py-0.5" data-testid={`geofence-alert-escalated-${a.alert_id}`}>
-                    STILL OUTSIDE · {a.minutes_outside} MIN
+                    {t("geo.stillBadge", { mins: a.minutes_outside })}
                   </span>
                 )}
               </div>
               <div className="text-xs text-muted-foreground font-mono">
-                {a.distance_m} m outside {a.nearest_branch} · left {fmtAgo(a.created_at)} · seen {fmtAgo(a.last_seen_at)}
+                {t("geo.detail", { metres: a.distance_m, branch: a.nearest_branch, left: fmtAgo(a.created_at, t), seen: fmtAgo(a.last_seen_at, t) })}
               </div>
             </div>
             <div className="flex items-center gap-3">
               <button onClick={onShowMap} className="text-[10px] label-overline inline-flex items-center gap-1 hover:text-primary" data-testid={`geofence-alert-map-${a.alert_id}`}>
-                <MapTrifold size={12} weight="bold"/> MAP
+                <MapTrifold size={12} weight="bold"/> {t("geo.map")}
               </button>
               <button onClick={() => ack(a)} className="text-[10px] label-overline inline-flex items-center gap-1 border border-border bg-card px-2 py-1 hover:border-foreground" data-testid={`geofence-alert-ack-${a.alert_id}`}>
-                <Check size={12} weight="bold"/> ACKNOWLEDGE
+                <Check size={12} weight="bold"/> {t("geo.ack")}
               </button>
             </div>
           </div>

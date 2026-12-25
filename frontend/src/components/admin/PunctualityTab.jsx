@@ -30,11 +30,14 @@ export default function PunctualityTab() {
   const [month, setMonth] = useState(currentMonth);
   const [branch, setBranch] = useState("All");
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setLoading(true);
     api.get("/admin/punctuality", { params: payrollPrepQuery(month, branch) })
       .then(r => setData(r.data))
-      .catch(() => toast.error(t("punctuality.loadFail")));
+      .catch(() => toast.error(t("punctuality.loadFail")))
+      .finally(() => setLoading(false));
   }, [month, branch, t]);
 
   const branches = data?.branches || [];
@@ -53,6 +56,7 @@ export default function PunctualityTab() {
         </select>
       </div>
       <p className="text-xs text-muted-foreground mb-4">{t("punctuality.help")}</p>
+      {loading && <div className="text-sm text-muted-foreground mb-4">{t("common.loading")}</div>}
       <div className="grid lg:grid-cols-3 gap-4">
         <RankList title={t("punctuality.latecomers")} rows={data?.latecomers || []} empty={t("punctuality.emptyLate")}
           testid="punctuality-late" render={row => t("punctuality.lateLine", { count: row.late_count, minutes: row.late_minutes })}/>

@@ -89,7 +89,7 @@ class TestEmployeePushEndpoints:
         assert db.push_subscriptions.find_one({"endpoint": s["endpoint"]})["silent"] is True
         # unknown endpoint -> 404, bad body -> 422, unauth -> 401
         assert requests.patch(f"{BASE_URL}/api/push/subscribe", json={"endpoint": "https://nope", "silent": True}, headers=emp).status_code == 404
-        assert requests.patch(f"{BASE_URL}/api/push/subscribe", json={"endpoint": s["endpoint"]}, headers=emp).status_code == 422
+        assert requests.patch(f"{BASE_URL}/api/push/subscribe", json={"endpoint": s["endpoint"]}, headers=emp).status_code == 400
         assert requests.patch(f"{BASE_URL}/api/push/subscribe", json={"endpoint": s["endpoint"], "silent": True}).status_code == 401
 
     def test_status_without_endpoint(self, emp):

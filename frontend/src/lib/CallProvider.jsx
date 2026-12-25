@@ -548,8 +548,18 @@ export function CallProvider({ children }) {
       closed = true;
       window.clearInterval(ping);
       window.clearTimeout(retry);
-      wsRef.current?.close();
+      const ws = wsRef.current;
       wsRef.current = null;
+      if (ws) {
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.onmessage = null;
+        if (ws.readyState === WebSocket.CONNECTING) {
+          ws.onopen = () => { try { ws.close(); } catch { /* already closing */ } };
+        } else {
+          try { ws.close(); } catch { /* already closed */ }
+        }
+      }
       resetCallUi();
     };
   }, [user, resetCallUi, send]);

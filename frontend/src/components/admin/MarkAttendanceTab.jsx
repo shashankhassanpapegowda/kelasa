@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
@@ -35,6 +35,7 @@ export default function MarkAttendanceTab() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const formRef = useRef(null);
 
   const load = (day = date) => {
     setLoading(true);
@@ -64,6 +65,7 @@ export default function MarkAttendanceTab() {
     setCheckOut(date === bounds.today ? nowHm(new Date(), tz) : "18:00");
     setReason("forgot_phone");
     setNote("");
+    window.requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
 
   const submit = async () => {
@@ -184,7 +186,7 @@ export default function MarkAttendanceTab() {
       </div>
 
       {selected && (
-        <div className="border border-border bg-card p-4 space-y-3" data-testid="proxy-mark-form">
+        <div ref={formRef} className="border border-border bg-card p-4 space-y-3" data-testid="proxy-mark-form">
           <div>
             <div className="label-overline">{t("proxy.markFor")}</div>
             <div className="font-medium break-words">{selected.name}</div>

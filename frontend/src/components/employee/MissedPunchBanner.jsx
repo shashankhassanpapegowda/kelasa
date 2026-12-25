@@ -54,7 +54,7 @@ export default function MissedPunchBanner({ missed, onChanged }) {
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">{t("hub.missedTitle")}</div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {t("hub.missedBody", { date: dayLabel })}
+            {missed.status === "pending" ? t("hub.missedPending", { date: dayLabel }) : t("hub.missedBody", { date: dayLabel })}
           </p>
           {missed.status && (
             <div className="mt-2 flex items-center gap-2 flex-wrap">

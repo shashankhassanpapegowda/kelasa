@@ -16,16 +16,30 @@ export function formatAuditTime(iso, locale) {
   });
 }
 
-export function changeLines(changes) {
+const looksIso = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value);
+
+function prettyChange(value, locale) {
+  if (value == null || value === "") return "—";
+  if (looksIso(value)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toLocaleString(locale || "en-IN", {
+        day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+      });
+    }
+  }
+  return String(value).replace(/_/g, " ");
+}
+
+export function changeLines(changes, locale) {
   if (!changes || typeof changes !== "object") return [];
   return Object.entries(changes).map(([key, value]) => {
+    const label = key.replace(/_/g, " ");
     if (value && typeof value === "object" && ("before" in value || "after" in value)) {
-      const before = value.before == null || value.before === "" ? "—" : String(value.before);
-      const after = value.after == null || value.after === "" ? "—" : String(value.after);
-      return `${key.replace(/_/g, " ")}: ${before} → ${after}`;
+      return `${label}: ${prettyChange(value.before, locale)} → ${prettyChange(value.after, locale)}`;
     }
-    if (value && typeof value === "object") return `${key.replace(/_/g, " ")}: ${JSON.stringify(value)}`;
-    return `${key.replace(/_/g, " ")}: ${value == null || value === "" ? "—" : String(value)}`;
+    if (value && typeof value === "object") return `${label}: ${JSON.stringify(value)}`;
+    return `${label}: ${prettyChange(value, locale)}`;
   });
 }
 

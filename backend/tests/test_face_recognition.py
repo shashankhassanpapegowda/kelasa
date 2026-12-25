@@ -262,6 +262,21 @@ class _Col:
                 return dict(doc)
         return None
 
+    def find(self, query=None, projection=None):
+        rows = [dict(doc) for doc in self.docs if _match(doc, query or {})]
+
+        class _Cursor:
+            def __init__(self, items):
+                self.items = items
+
+            def sort(self, *args, **kwargs):
+                return self
+
+            async def to_list(self, n):
+                return self.items[:n]
+
+        return _Cursor(rows)
+
     async def insert_one(self, doc):
         self.docs.append(dict(doc))
 

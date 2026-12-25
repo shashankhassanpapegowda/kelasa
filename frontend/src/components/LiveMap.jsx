@@ -135,7 +135,7 @@ export default function LiveMap({ employees = [], branches = [], height = "100%"
             >
               <Tooltip direction="top" offset={[0, -10]} opacity={1} className="kelasa-map-label">
                 <div className="font-mono text-[10px] font-semibold">
-                  {emp.name}{emp.outside_zone ? " · outside area" : emp.on_break ? " · break" : ""}
+                  {emp.name}{emp.outside_zone ? ` · ${t("map.outside")}` : emp.on_break ? ` · ${t("map.onBreak")}` : ""}
                   {emp.accuracy != null ? ` · ${t("map.accuracy", { m: Math.round(emp.accuracy) })}` : ""}
                 </div>
               </Tooltip>

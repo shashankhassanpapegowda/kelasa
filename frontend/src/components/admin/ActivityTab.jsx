@@ -2,101 +2,104 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ClockCounterClockwise, MagnifyingGlass, CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
 
 const VERB = {
-  employee_added: "Added employee {t}",
-  employee_removed: "Removed employee {t}",
-  employee_assigned: "Updated {t}'s details",
-  shift_updated: "Changed {t}'s shift",
-  work_timing_updated: "Updated work timings for {t}",
-  work_timing_cleared: "Cleared the weekly timing for {t}",
-  work_timing_override: "Set a one-day timing for {t}",
-  work_timing_override_cleared: "Removed a one-day timing for {t}",
-  work_timing_copied: "Copied work timings to {t}",
-  role_changed: "Changed {t}'s access level",
-  scope_updated: "Updated which teams {t} manages",
-  leave_approved: "Approved leave for {t}",
-  leave_rejected: "Rejected leave for {t}",
-  leave_type_added: "Added leave type {t}",
-  password_set: "Set a password for {t}",
-  site_added: "Added branch {t}",
-  site_removed: "Removed branch {t}",
-  branch_updated: "Updated the location of branch {t}",
-  field_staff_changed: "Changed field-staff access for {t}",
-  geofence_settings: "Changed leaving-area alert timing",
-  bank_approved: "Approved bank details for {t}",
-  bank_rejected: "Rejected bank details for {t}",
-  bank_change_requested: "Submitted new bank details",
-  profile_updated: "Updated profile of {t}",
-  payroll_export: "Downloaded payroll details",
-  payroll_generated: "Generated a draft payroll for {t}",
-  payroll_settings_saved: "Saved payroll settings for {t}",
-  payroll_settings_copied: "Copied payroll settings to {t}",
-  salary_structure_saved: "Saved a salary structure for {t}",
-  salary_structures_imported: "Created salary structures for {t}",
-  payroll_ndp_override: "Changed days paid for {t}",
-  payroll_adjustment: "Updated deductions and additions for {t}",
-  payroll_approved: "Approved payroll for {t}",
-  payroll_published: "Published payroll for {t}",
-  payroll_revised: "Revised payroll for {t}",
-  payroll_notified: "Re-sent payslip notifications for {t}",
-  payroll_ndp_refreshed: "Refreshed days paid for {t}",
-  payroll_exported: "Downloaded a payroll export for {t}",
-  payroll_imported: "Imported a past payroll for {t}",
-  payslip_downloaded: "Downloaded a payslip for {t}",
-  payslips_zip: "Downloaded a payslip bundle for {t}",
-  payslip_template_saved: "Saved the payslip template for {t}",
-  payroll_recurring_added: "Added a recurring deduction or addition for {t}",
-  payroll_recurring_ended: "Stopped a recurring deduction or addition",
-  payslip_query: "{t} raised a payslip query",
-  payslip_query_replied: "Replied to a payslip query from {t}",
-  holiday_added: "Added holiday {t}",
-  face_enroll: "Enrolled the face of {t}",
-  face_reset: "Reset the face enrolment of {t}",
-  face_blocked: "Blocked a check-in by {t} — the face looked like another employee",
-  face_enroll_blocked: "Blocked a face enrolment by {t} — already enrolled for another employee",
-  face_review_ok: "Confirmed the face check of {t}",
-  face_review_mismatch: "Marked the face check of {t} as NOT the same person",
-  holiday_removed: "Removed holiday {t}",
-  announcement_posted: "Posted notice \"{t}\"",
-  announcement_removed: "Removed notice \"{t}\"",
-  data_export: "Started a full data export ({t})",
-  regularization_requested: "{t} requested an attendance correction",
-  offline_punch_synced: "{t} synced an offline punch",
-  visit_logged: "{t} logged a field visit",
-  regularization_approved: "Approved attendance correction for {t}",
-  regularization_rejected: "Rejected attendance correction for {t}",
-  employees_imported: "Imported employees from a file",
-  roster_applied: "Applied a shift template to {t}",
+  employee_added: "activity.verb.employee_added",
+  employee_removed: "activity.verb.employee_removed",
+  employee_assigned: "activity.verb.employee_assigned",
+  shift_updated: "activity.verb.shift_updated",
+  work_timing_updated: "activity.verb.work_timing_updated",
+  work_timing_cleared: "activity.verb.work_timing_cleared",
+  work_timing_override: "activity.verb.work_timing_override",
+  work_timing_override_cleared: "activity.verb.work_timing_override_cleared",
+  work_timing_copied: "activity.verb.work_timing_copied",
+  role_changed: "activity.verb.role_changed",
+  scope_updated: "activity.verb.scope_updated",
+  leave_approved: "activity.verb.leave_approved",
+  leave_rejected: "activity.verb.leave_rejected",
+  leave_type_added: "activity.verb.leave_type_added",
+  password_set: "activity.verb.password_set",
+  site_added: "activity.verb.site_added",
+  site_removed: "activity.verb.site_removed",
+  branch_updated: "activity.verb.branch_updated",
+  field_staff_changed: "activity.verb.field_staff_changed",
+  geofence_settings: "activity.verb.geofence_settings",
+  bank_approved: "activity.verb.bank_approved",
+  bank_rejected: "activity.verb.bank_rejected",
+  bank_change_requested: "activity.verb.bank_change_requested",
+  profile_updated: "activity.verb.profile_updated",
+  payroll_export: "activity.verb.payroll_export",
+  payroll_generated: "activity.verb.payroll_generated",
+  payroll_settings_saved: "activity.verb.payroll_settings_saved",
+  payroll_settings_copied: "activity.verb.payroll_settings_copied",
+  salary_structure_saved: "activity.verb.salary_structure_saved",
+  salary_structures_imported: "activity.verb.salary_structures_imported",
+  payroll_ndp_override: "activity.verb.payroll_ndp_override",
+  payroll_adjustment: "activity.verb.payroll_adjustment",
+  payroll_approved: "activity.verb.payroll_approved",
+  payroll_published: "activity.verb.payroll_published",
+  payroll_revised: "activity.verb.payroll_revised",
+  payroll_notified: "activity.verb.payroll_notified",
+  payroll_ndp_refreshed: "activity.verb.payroll_ndp_refreshed",
+  payroll_exported: "activity.verb.payroll_exported",
+  payroll_imported: "activity.verb.payroll_imported",
+  payslip_downloaded: "activity.verb.payslip_downloaded",
+  payslips_zip: "activity.verb.payslips_zip",
+  payslip_template_saved: "activity.verb.payslip_template_saved",
+  payroll_recurring_added: "activity.verb.payroll_recurring_added",
+  payroll_recurring_ended: "activity.verb.payroll_recurring_ended",
+  payslip_query: "activity.verb.payslip_query",
+  payslip_query_replied: "activity.verb.payslip_query_replied",
+  holiday_added: "activity.verb.holiday_added",
+  face_enroll: "activity.verb.face_enroll",
+  face_reset: "activity.verb.face_reset",
+  face_blocked: "activity.verb.face_blocked",
+  face_enroll_blocked: "activity.verb.face_enroll_blocked",
+  face_review_ok: "activity.verb.face_review_ok",
+  face_review_mismatch: "activity.verb.face_review_mismatch",
+  holiday_removed: "activity.verb.holiday_removed",
+  announcement_posted: "activity.verb.announcement_posted",
+  announcement_removed: "activity.verb.announcement_removed",
+  data_export: "activity.verb.data_export",
+  regularization_requested: "activity.verb.regularization_requested",
+  offline_punch_synced: "activity.verb.offline_punch_synced",
+  visit_logged: "activity.verb.visit_logged",
+  regularization_approved: "activity.verb.regularization_approved",
+  regularization_rejected: "activity.verb.regularization_rejected",
+  employees_imported: "activity.verb.employees_imported",
+  roster_applied: "activity.verb.roster_applied",
 };
 const FIELD = {
-  shift_start: "shift start", shift_end: "shift end", break_max_minutes: "break limit", timezone: "time zone",
-  manager_id: "reporting manager", department: "department", site: "branch", email: "email", name: "name",
-  esi_not_applicable: "ESI not applicable", epf_not_applicable: "EPF not applicable", uan: "UAN", esi: "ESI number", dob: "date of birth",
-  wedding_anniversary: "wedding anniversary", date_of_joining: "joining date", weekly_off: "weekly off",
+  shift_start: "activity.field.shift_start", shift_end: "activity.field.shift_end", break_max_minutes: "activity.field.break_max_minutes", timezone: "activity.field.timezone",
+  manager_id: "activity.field.manager_id", department: "activity.field.department", site: "activity.field.site", email: "activity.field.email", name: "activity.field.name",
+  esi_not_applicable: "activity.field.esi_not_applicable", epf_not_applicable: "activity.field.epf_not_applicable", uan: "activity.field.uan", esi: "activity.field.esi", dob: "activity.field.dob",
+  wedding_anniversary: "activity.field.wedding_anniversary", date_of_joining: "activity.field.date_of_joining", weekly_off: "activity.field.weekly_off",
 };
+const DAY_KEYS = ["cal.mon", "cal.tue", "cal.wed", "cal.thu", "cal.fri", "cal.sat", "cal.sun"];
 const humanAction = (a) => (a || "").replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase());
 
-export const sentence = (e) => {
-  const tmpl = VERB[e.action];
-  const t = e.target_name || "someone";
-  return tmpl ? tmpl.replace("{t}", t) : `${humanAction(e.action)}${e.target_name ? ` — ${e.target_name}` : ""}`;
+export const sentence = (e, t) => {
+  const key = VERB[e.action];
+  const target = e.target_name || t("activity.someone");
+  if (key) return t(key, { t: target });
+  const action = humanAction(e.action);
+  return e.target_name ? t("activity.fallbackTarget", { action, name: e.target_name }) : action;
 };
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export const humanDetails = (d) => {
+export const humanDetails = (d, t) => {
   if (!d) return "";
-  const parts = d.replace(/\[([\d,\s]*)\]/g, (_, l) => l.split(/,\s*/).filter(Boolean).map(n => DAYS[+n] || n).join("/")).split(/,\s+(?=\w+=)|,(?=\w+=)/).map(p => {
+  const parts = d.replace(/\[([\d,\s]*)\]/g, (_, l) => l.split(/,\s*/).filter(Boolean).map(n => t(DAY_KEYS[+n]) || n).join("/")).split(/,\s+(?=\w+=)|,(?=\w+=)/).map(p => {
     const m = p.match(/^(\w+)=(.*)$/);
     if (m) {
-      const f = FIELD[m[1]] || m[1].replace(/_/g, " ");
+      const f = FIELD[m[1]] ? t(FIELD[m[1]]) : m[1].replace(/_/g, " ");
       const v = m[2];
-      if (v === "None" || v === "") return `${f} cleared`;
-      if (m[1] === "manager_id") return `${f} changed`;
-      if (m[1] === "weekly_off") return `${f} set to ${v.replace(/\//g, ", ")}`;
-      return `${f} set to ${v}`;
+      if (v === "None" || v === "") return t("activity.cleared", { field: f });
+      if (m[1] === "manager_id") return t("activity.changed", { field: f });
+      if (m[1] === "weekly_off") return t("activity.setTo", { field: f, value: v.replace(/\//g, ", ") });
+      return t("activity.setTo", { field: f, value: v });
     }
-    return FIELD[p] ? `${FIELD[p]} updated` : p.replace(/→/g, " to ");
+    return FIELD[p] ? t("activity.updated", { field: t(FIELD[p]) }) : p.replace(/→/g, t("activity.to"));
   });
   return parts.join(" · ");
 };
@@ -104,63 +107,69 @@ export const humanDetails = (d) => {
 const inputCls = "bg-background border border-border px-3 py-2 text-sm";
 
 export default function ActivityTab() {
+  const { t, locale } = useI18n();
   const [data, setData] = useState({ entries: [], total: 0, actions: [], page: 1, page_size: 25 });
   const [f, setF] = useState({ action: "", person: "", q: "", from: "", to: "" });
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     const params = { page, page_size: 25, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) };
-    const t = setTimeout(() => {
-      api.get("/admin/activity", { params }).then(r => setData(r.data)).catch(() => toast.error("Failed to load activity"));
+    const timer = setTimeout(() => {
+      api.get("/admin/activity", { params }).then(r => setData(r.data)).catch(() => toast.error(t("activity.loadFail")));
     }, 250);
-    return () => clearTimeout(t);
-  }, [f, page]);
+    return () => clearTimeout(timer);
+  }, [f, page, t]);
 
   const set = (k) => (e) => { setPage(1); setF({ ...f, [k]: e.target.value }); };
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));
+  const actionLabel = (a) => (VERB[a] ? t(VERB[a], { t: t("activity.someone") }) : humanAction(a));
 
   return (
     <div className="border border-border bg-card w-full" data-testid="activity-tab">
       <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2">
           <ClockCounterClockwise size={16} weight="bold" className="text-primary"/>
-          <span className="label-overline">Admin Activity</span>
+          <span className="label-overline">{t("activity.title")}</span>
         </div>
-        <span className="font-mono text-xs text-muted-foreground" data-testid="activity-total">{data.total} events</span>
+        <span className="font-mono text-xs text-muted-foreground" data-testid="activity-total">{t("activity.events", { count: data.total })}</span>
       </div>
       <div className="p-4 border-b border-border grid sm:grid-cols-2 lg:grid-cols-5 gap-2" data-testid="activity-filters">
         <div className="relative lg:col-span-2">
           <MagnifyingGlass size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-          <input value={f.q} onChange={set("q")} placeholder="Search activity" className={`${inputCls} w-full pl-8`} data-testid="activity-search"/>
+          <input value={f.q} onChange={set("q")} placeholder={t("activity.search")} className={`${inputCls} w-full pl-8`} data-testid="activity-search"/>
         </div>
         <select value={f.action} onChange={set("action")} className={inputCls} data-testid="activity-action-filter">
-          <option value="">All actions</option>
-          {data.actions.map(a => <option key={a} value={a}>{humanAction(a)}</option>)}
+          <option value="">{t("activity.allActions")}</option>
+          {data.actions.map(a => <option key={a} value={a}>{actionLabel(a)}</option>)}
         </select>
-        <input value={f.person} onChange={set("person")} placeholder="Employee or admin" className={inputCls} data-testid="activity-person-filter"/>
+        <input value={f.person} onChange={set("person")} placeholder={t("activity.personPh")} className={inputCls} data-testid="activity-person-filter"/>
         <div className="flex gap-2">
           <input type="date" value={f.from} onChange={set("from")} className={`${inputCls} w-full`} data-testid="activity-from"/>
           <input type="date" value={f.to} onChange={set("to")} className={`${inputCls} w-full`} data-testid="activity-to"/>
         </div>
       </div>
       <div className="divide-y divide-border" data-testid="activity-list">
-        {data.entries.map(e => (
-          <div key={e.log_id} className="p-4 flex items-start gap-4" data-testid={`activity-${e.log_id}`}>
-            <div className="font-mono text-xs text-foreground/70 w-36 shrink-0 pt-0.5">
-              {new Date(e.created_at).toLocaleString([], { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+        {data.entries.map(e => {
+          const text = sentence(e, t);
+          const shown = /^[A-Za-z]/.test(text) ? text.replace(/^\w/, c => c.toLowerCase()) : text;
+          return (
+            <div key={e.log_id} className="p-4 flex items-start gap-4" data-testid={`activity-${e.log_id}`}>
+              <div className="font-mono text-xs text-foreground/70 w-36 shrink-0 pt-0.5">
+                {new Date(e.created_at).toLocaleString(locale, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm"><span className="font-medium">{e.actor_name}</span> <span className="text-foreground/80">{shown}</span></div>
+                {e.details && <div className="text-xs text-foreground/65 mt-1 break-words">{humanDetails(e.details, t)}</div>}
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm"><span className="font-medium">{e.actor_name}</span> <span className="text-foreground/80">{sentence(e).replace(/^\w/, c => c.toLowerCase())}</span></div>
-              {e.details && <div className="text-xs text-foreground/65 mt-1 break-words">{humanDetails(e.details)}</div>}
-            </div>
-          </div>
-        ))}
-        {data.entries.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">No activity matches these filters.</div>}
+          );
+        })}
+        {data.entries.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">{t("activity.empty")}</div>}
       </div>
       <div className="p-3 border-t border-border flex items-center justify-between text-sm">
-        <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="inline-flex items-center gap-1 px-3 py-1.5 border border-border disabled:opacity-40" data-testid="activity-prev"><CaretLeft size={14}/> Newer</button>
-        <span className="font-mono text-xs" data-testid="activity-page">Page {page} of {pages}</span>
-        <button onClick={() => setPage(p => Math.min(pages, p + 1))} disabled={page >= pages} className="inline-flex items-center gap-1 px-3 py-1.5 border border-border disabled:opacity-40" data-testid="activity-next">Older <CaretRight size={14}/></button>
+        <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="inline-flex items-center gap-1 px-3 py-1.5 border border-border disabled:opacity-40" data-testid="activity-prev"><CaretLeft size={14}/> {t("audit.newer")}</button>
+        <span className="font-mono text-xs" data-testid="activity-page">{t("audit.page", { page, pages })}</span>
+        <button onClick={() => setPage(p => Math.min(pages, p + 1))} disabled={page >= pages} className="inline-flex items-center gap-1 px-3 py-1.5 border border-border disabled:opacity-40" data-testid="activity-next">{t("audit.older")} <CaretRight size={14}/></button>
       </div>
     </div>
   );

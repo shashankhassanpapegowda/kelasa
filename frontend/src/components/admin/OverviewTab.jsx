@@ -51,7 +51,7 @@ export default function OverviewTab() {
         <Stat label={t("overview.lateToday")} value={stats?.late_today ?? "—"} icon={<WarningCircle size={18} weight="bold"/>} testid="stat-late"/>
         <Stat label={t("overview.onLeave")} value={stats?.on_leave_today ?? "—"} icon={<AirplaneTilt size={18} weight="bold"/>} testid="stat-on-leave"/>
         <Stat label={t("overview.leavePending")} value={stats?.pending_leave ?? "—"} icon={<Hourglass size={18} weight="bold"/>} testid="stat-pending-leave"/>
-        <Stat label={t("overview.workHrsToday")} value={fmtDuration(stats?.total_work_minutes_today)} icon={<Clock size={18} weight="bold"/>} testid="stat-workhours" fit wide/>
+        <Stat label={t("overview.workHrsToday")} value={fmtDuration(stats?.total_work_minutes_today, t)} icon={<Clock size={18} weight="bold"/>} testid="stat-workhours" fit wide/>
       </div>
 
       <div className="mt-6"><AbsentToday heading={t("overview.absentToday")}/></div>
@@ -204,7 +204,7 @@ export default function OverviewTab() {
                             </div>
                             {r.net_work_minutes != null && r.timing.scheduled_work_minutes != null && (
                               <div data-testid={`worked-vs-scheduled-${r.record_id}`}>
-                                {t("overview.workedVsScheduled", { worked: fmtDuration(r.net_work_minutes), scheduled: fmtDuration(r.timing.scheduled_work_minutes) })}
+                                {t("overview.workedVsScheduled", { worked: fmtDuration(r.net_work_minutes, t), scheduled: fmtDuration(r.timing.scheduled_work_minutes, t) })}
                               </div>
                             )}
                           </>
@@ -242,7 +242,7 @@ export default function OverviewTab() {
                         && <span className="text-xs text-muted-foreground">—</span>}
                     </div>
                   </td>
-                  <td className="p-3 font-mono text-right" data-label={t("overview.net")}>{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</td>
+                  <td className="p-3 font-mono text-right" data-label={t("overview.net")}>{fmtDuration(r.net_work_minutes ?? r.duration_minutes, t)}</td>
                 </tr>
               ))}
               {attendance.length === 0 && (
@@ -264,8 +264,8 @@ export default function OverviewTab() {
 const Stat = ({ label, value, icon, accent, testid, fit, wide }) => (
   <div className={`p-3 sm:p-4 xl:p-3 border-b xl:border-b-0 border-r last:border-r-0 border-border overflow-visible min-w-0 ${wide ? "col-span-2 lg:col-span-1" : ""} ${accent ? "bg-secondary/30" : ""}`}>
     <div className="flex items-center justify-between gap-2 min-w-0">
-      <span className="label-overline min-w-0">{label}</span>
-      <span className="text-muted-foreground shrink-0">{icon}</span>
+      <span className="label-overline min-w-0 whitespace-nowrap">{label}</span>
+      <span className="text-muted-foreground shrink-0 hidden 2xl:inline">{icon}</span>
     </div>
     <div className={`${fit ? "stat-value-fit" : "stat-value"} mt-3`} data-testid={testid}>{value}</div>
   </div>

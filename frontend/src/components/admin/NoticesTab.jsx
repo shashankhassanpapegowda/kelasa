@@ -103,13 +103,13 @@ export default function NoticesTab() {
       setEditing(null);
       setF(emptyForm(isAdmin));
       load();
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not post"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("notice.postFail")); }
   };
 
   const remove = async (a) => {
     if (!window.confirm(t("notice.removeConfirm", { title: a.title }))) return;
     try { await api.delete(`/admin/announcements/${a.announcement_id}`); toast.success(t("notice.removed")); load(); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Could not remove"); }
+    catch (e) { toast.error(e?.response?.data?.detail || t("notice.removeFail")); }
   };
 
   return (

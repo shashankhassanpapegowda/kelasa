@@ -1,21 +1,29 @@
-export const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "—";
+export const APP_TZ = "Asia/Kolkata";
 
-export const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { day: '2-digit', month: 'short' }) : "—";
+export const fmtTime = (iso, locale) => iso
+  ? new Date(iso).toLocaleTimeString(locale || "en-IN", { hour: "2-digit", minute: "2-digit", timeZone: APP_TZ })
+  : "—";
 
-export const fmtDay = (d) => d ? new Date(`${d}T00:00:00`).toLocaleDateString([], { day: '2-digit', month: 'short' }) : "—";
+export const fmtDate = (iso, locale) => iso
+  ? new Date(iso).toLocaleDateString(locale || "en-IN", { day: "2-digit", month: "short", timeZone: APP_TZ })
+  : "—";
 
-export const fmtDuration = (mins) => {
+export const fmtDay = (d, locale) => d
+  ? new Date(`${d}T00:00:00+05:30`).toLocaleDateString(locale || "en-IN", { day: "2-digit", month: "short", timeZone: APP_TZ })
+  : "—";
+
+export const fmtDuration = (mins, t) => {
   if (mins == null) return "—";
   const h = Math.floor(mins / 60); const m = mins % 60;
-  return `${h}h ${m}m`;
+  return t ? t("reports.hm", { h, m }) : `${h}h ${m}m`;
 };
 
-export const fmtAgo = (iso) => {
-  if (!iso) return "no ping yet";
+export const fmtAgo = (iso, t) => {
+  if (!iso) return t ? t("live.noPing") : "no ping yet";
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  return `${Math.floor(s / 3600)}h ago`;
+  if (s < 60) return t ? t("live.agoS", { s }) : `${s}s ago`;
+  if (s < 3600) return t ? t("live.agoM", { m: Math.floor(s / 60) }) : `${Math.floor(s / 60)}m ago`;
+  return t ? t("live.agoH", { h: Math.floor(s / 3600) }) : `${Math.floor(s / 3600)}h ago`;
 };
 
 export const fmtAcc = (m) => {
@@ -31,4 +39,21 @@ export const accClass = (m) => {
   return "text-ok-ink";
 };
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Calendar date in India, not the UTC day from toISOString(). */
+export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: APP_TZ });
+
+export const monthLabel = (ym, locale) => {
+  if (!ym) return "";
+  const [year, month] = String(ym).split("-");
+  if (!year || !month) return ym;
+  return new Date(`${year}-${month}-01T00:00:00+05:30`).toLocaleDateString(locale || "en-IN", {
+    month: "long", year: "numeric", timeZone: APP_TZ,
+  });
+};
+
+export const maskAccount = (number) => {
+  const digits = String(number || "").replace(/\s/g, "");
+  if (!digits) return "";
+  if (digits.length <= 4) return `••••${digits}`;
+  return `••••${digits.slice(-4)}`;
+};

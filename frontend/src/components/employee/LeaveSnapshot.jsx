@@ -19,7 +19,7 @@ export default function LeaveSnapshot({ leave }) {
           <div className="space-y-2">
             {balances.map((b) => (
               <div key={b.type_id} className="flex items-baseline justify-between gap-2 text-sm" data-testid={`hub-balance-${b.code}`}>
-                <span>{b.name}</span>
+                <span>{b.name === "Leave" ? t("leave.typeFallback") : b.name}</span>
                 <span className="font-mono font-semibold">{b.available ?? "—"}</span>
               </div>
             ))}

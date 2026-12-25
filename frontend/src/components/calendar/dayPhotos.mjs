@@ -20,13 +20,14 @@ const resumeNote = (b) => {
   return "No resume selfie";
 };
 
-const slide = ({ id, kind, label, time, path, purged, note, place, face }) => {
+const slide = ({ id, kind, label, time, path, purged, note, place, face, breakIndex }) => {
   const stored = path || null;
   const faceVerified = !!(face && face.verified && !stored && !purged);
   return {
     id,
     kind,
     label,
+    breakIndex: breakIndex || null,
     time: time || null,
     path: stored,
     purged: !!purged,
@@ -63,6 +64,7 @@ export function dayPhotoShots(day) {
         id: `${s.record_id}-break-${b.break_id || i}-start`,
         kind: "break_start",
         label: many ? `Break ${i + 1} start` : "Break start",
+        breakIndex: many ? i + 1 : null,
         time: b.start,
         path: b.start_photo_path,
         purged: !!b.start_photo_purged,
@@ -73,6 +75,7 @@ export function dayPhotoShots(day) {
         id: `${s.record_id}-break-${b.break_id || i}-resume`,
         kind: "break_resume",
         label: many ? `Break ${i + 1} resume` : "Break resume",
+        breakIndex: many ? i + 1 : null,
         time: b.end,
         path: b.end_photo_path,
         purged: !!b.end_photo_purged,

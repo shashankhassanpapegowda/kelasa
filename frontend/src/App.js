@@ -96,8 +96,8 @@ export default function App() {
                 position="top-center"
                 richColors
                 closeButton
-                offset="calc(env(safe-area-inset-top) + 12px)"
-                mobileOffset={{ top: "calc(env(safe-area-inset-top) + 12px)" }}
+                offset="calc(env(safe-area-inset-top) + 72px)"
+                mobileOffset={{ top: "calc(env(safe-area-inset-top) + 72px)" }}
               />
               </CallProvider>
             </OfflinePunchProvider>

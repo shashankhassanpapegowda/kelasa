@@ -1,10 +1,10 @@
 /** Pure helpers for the employee My Day hub. */
 
-export function formatHours(minutes) {
+export function formatHours(minutes, t) {
   const mins = Math.max(0, Number(minutes) || 0);
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return `${h}h ${m}m`;
+  return t ? t("reports.hm", { h, m }) : `${h}h ${m}m`;
 }
 
 export function maskAccount(number) {

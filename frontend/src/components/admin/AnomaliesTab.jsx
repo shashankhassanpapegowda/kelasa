@@ -115,7 +115,7 @@ export default function AnomaliesTab({ onAcked }) {
                 </td>
                 <td className="p-3" data-label={t("anomaly.col.type")}>{t(anomalyTypeKey(item.type))}</td>
                 <td className="p-3" data-label={t("anomaly.col.branch")}>{item.site || item.details?.branch_name || "—"}</td>
-                <td className="p-3 break-words" data-label={t("anomaly.col.detail")}>{anomalyDetailLine(item)}</td>
+                <td className="p-3 break-words" data-label={t("anomaly.col.detail")}>{anomalyDetailLine(item, t)}</td>
                 <td className="p-3" data-label={t("anomaly.col.status")}>{t(anomalyStatusKey(item.status))}</td>
                 <td className="p-3 font-mono text-xs" data-label={t("anomaly.col.date")}>{item.date}</td>
                 <td className="p-3" data-label={t("anomaly.col.action")}>

@@ -27,6 +27,7 @@ import QuickFieldVisit from "@/components/employee/QuickFieldVisit";
 import OfflineBanner from "@/components/OfflineBanner";
 import { PhotoModal } from "@/components/admin/PhotoModal";
 import { useI18n } from "@/lib/i18n";
+import { fmtTime, fmtDate, fmtDuration as fmtDurationShared } from "@/lib/format";
 import { useOfflinePunch } from "@/lib/offlinePunch";
 import { Camera, Clock, Path as PathIcon, MapPin, ArrowsClockwise, GpsFix, WarningCircle, Coffee, ArrowCounterClockwise } from "@phosphor-icons/react";
 
@@ -48,13 +49,7 @@ const zoneFor = (fence, pos) => {
   return best;
 };
 
-const fmtTime = (iso, locale) => iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : "—";
-const fmtDate = (iso, locale) => iso ? new Date(iso).toLocaleDateString(locale, { day: '2-digit', month: 'short' }) : "—";
-const fmtDuration = (mins) => {
-  if (mins == null) return "—";
-  const h = Math.floor(mins / 60); const m = mins % 60;
-  return `${h}h ${m}m`;
-};
+const fmtDuration = (mins, t) => fmtDurationShared(mins, t);
 const fmtAccuracy = (m) => {
   if (m == null) return "—";
   if (m < 1000) return `±${Math.round(m)}m`;
@@ -279,17 +274,17 @@ export default function Dashboard() {
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
               <div className="label-overline" data-testid="dashboard-overline">{t("dash.myDay")}</div>
-              <h1 className="page-title">{new Date().toLocaleDateString(locale, { weekday:'long', day:'2-digit', month:'long' })}</h1>
+              <h1 className="page-title">{new Date().toLocaleDateString(locale || "en-IN", { weekday:'long', day:'2-digit', month:'long', timeZone: "Asia/Kolkata" })}</h1>
               {todayTiming ? (
                 <div className="mt-2 text-xs font-mono text-muted-foreground" data-testid="today-timing">
                   {todayTiming.off || !todayTiming.working
                     ? t("dash.scheduledOff")
                     : <>{t("dash.todayTiming")} · <span className="text-foreground">{todayTiming.start}</span>{todayTiming.end ? ` – ${todayTiming.end}` : ""}
-                      {todayTiming.break_minutes != null ? ` · ${t("dash.breakLimit")} ${todayTiming.break_minutes}m` : ""}</>}
+                      {todayTiming.break_minutes != null ? ` · ${t("dash.breakLimit")} ${t("reports.breakMins", { mins: todayTiming.break_minutes })}` : ""}</>}
                 </div>
               ) : user?.shift_start && (
                 <div className="mt-2 text-xs font-mono text-muted-foreground">
-                  {t("dash.shift")} · <span className="text-foreground">{user.shift_start}</span>{user.shift_end ? ` – ${user.shift_end}` : ""} · {t("dash.breakLimitWord")} {user.break_max_minutes ?? 60}m
+                  {t("dash.shift")} · <span className="text-foreground">{user.shift_start}</span>{user.shift_end ? ` – ${user.shift_end}` : ""} · {t("dash.breakLimitWord")} {t("reports.breakMins", { mins: user.break_max_minutes ?? 60 })}
                 </div>
               )}
             </div>
@@ -299,18 +294,7 @@ export default function Dashboard() {
           </div>
 
           <CelebrationBanner/>
-          <UnreadNoticesBanner
-            notices={hub?.notices?.unread || []}
-            onRead={() => refresh()}
-          />
           <MissedPunchBanner missed={hub?.missed_punch} onChanged={() => refresh()}/>
-
-          <div className="mt-6"><OfflineBanner detailed/></div>
-          <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
-          <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
-
-          <MonthGlance glance={hub?.month_glance}/>
-          <LeaveSnapshot leave={hub?.leave}/>
 
           <div className="mt-6 grid lg:grid-cols-3 gap-0 border border-border bg-card">
             <div className="lg:col-span-2 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-border">
@@ -348,7 +332,7 @@ export default function Dashboard() {
                 {active && (
                   <div>
                     <div className="label-overline mb-1">{t("dash.breaksToday")}</div>
-                    <div className="font-mono text-lg" data-testid="break-total">{todayBreakMinutes}m</div>
+                    <div className="font-mono text-lg" data-testid="break-total">{t("reports.breakMins", { mins: todayBreakMinutes })}</div>
                   </div>
                 )}
               </div>
@@ -411,10 +395,22 @@ export default function Dashboard() {
 
             <div className="grid grid-cols-2 lg:grid-cols-1">
               <Stat label={t("dash.sessions")} value={todayRecords.length} testid="stat-sessions"/>
-              <Stat label={t("dash.netWork")} value={fmtDuration(todayMinutes)} testid="stat-worked"/>
+              <Stat label={t("dash.netWork")} value={fmtDuration(todayMinutes, t)} testid="stat-worked"/>
               <Stat label={t("dash.pings")} value={pings.length} testid="stat-pings" full/>
             </div>
           </div>
+
+          <UnreadNoticesBanner
+            notices={hub?.notices?.unread || []}
+            onRead={() => refresh()}
+          />
+
+          <div className="mt-6"><OfflineBanner detailed/></div>
+          <div className="mt-6"><AbsentToday heading={t("dash.absent")}/></div>
+          <div className="mt-6"><LateToday heading={t("late.titleBranch")}/></div>
+
+          <MonthGlance glance={hub?.month_glance}/>
+          <LeaveSnapshot leave={hub?.leave}/>
 
           <div className="mt-6 grid lg:grid-cols-2 gap-6 items-start">
             <QuickFieldVisit active={active} livePos={livePos || lastFixRef.current} onLogged={() => refresh()}/>
@@ -478,15 +474,15 @@ export default function Dashboard() {
                       </div>
                       <div className="font-mono text-xs text-muted-foreground mt-0.5">
                         {fmtTime(r.check_in, locale)} → {r.check_out ? fmtTime(r.check_out, locale) : t("dash.active")}
-                        {r.total_break_minutes > 0 && <span> · {r.total_break_minutes}m</span>}
+                        {r.total_break_minutes > 0 && <span> · {t("reports.breakMins", { mins: r.total_break_minutes })}</span>}
                       </div>
                       {outProof.verified && (
                         <div className="mt-1"><FaceVerifiedBadge matchPercent={outProof.matchPercent} liveness={outProof.liveness}/></div>
                       )}
                     </div>
                     <div className="text-right">
-                      <div className="font-mono text-sm font-semibold">{fmtDuration(r.net_work_minutes ?? r.duration_minutes)}</div>
-                      <div className="text-[10px] label-overline mt-0.5">{r.status}</div>
+                      <div className="font-mono text-sm font-semibold">{fmtDuration(r.net_work_minutes ?? r.duration_minutes, t)}</div>
+                      <div className="text-[10px] label-overline mt-0.5">{t(`status.${r.status}`) === `status.${r.status}` ? r.status : t(`status.${r.status}`)}</div>
                     </div>
                   </div>
                   );

@@ -82,9 +82,9 @@ export default function AuditLogTab() {
                 <td className="p-3 break-words" data-label={t("audit.col.target")}>{entry.target_user_name || "—"}</td>
                 <td className="p-3" data-label={t("audit.col.summary")}>
                   <div className="break-words">{entry.summary}</div>
-                  {changeLines(entry.changes).length > 0 && (
+                  {changeLines(entry.changes, locale).length > 0 && (
                     <ul className="mt-1 text-xs text-muted-foreground space-y-0.5">
-                      {changeLines(entry.changes).map((line) => <li key={line} className="break-words">{line}</li>)}
+                      {changeLines(entry.changes, locale).map((line) => <li key={line} className="break-words">{line}</li>)}
                     </ul>
                   )}
                 </td>

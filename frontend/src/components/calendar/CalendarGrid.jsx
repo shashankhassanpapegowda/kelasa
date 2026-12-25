@@ -59,7 +59,7 @@ export const CalendarGrid = ({ days, today, selected, onSelect }) => {
               {Number(d.date.slice(8))}
               {photos && <Camera size={12} weight="fill" className="absolute bottom-1 left-1 opacity-80" data-testid={`cal-photo-${d.date}`} aria-hidden="true"/>}
               {d.status === "punch_error" && <Warning size={11} weight="fill" className="absolute top-1 right-1 text-[#EAB308]"/>}
-              {d.regularization?.status === "pending" && <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-[#1D4ED8]" title="Correction pending"/>}
+              {d.regularization?.status === "pending" && <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-[#1D4ED8]" title={t("cal.correctionPending")}/>}
             </button>
           );
         })}
