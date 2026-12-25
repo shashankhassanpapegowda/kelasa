@@ -66,7 +66,7 @@ export default function CalendarTab() {
       setEditing(null);
       setForm({ date: today(), name: "", branches: [] });
       load(year);
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not add"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("holiday.addFail")); }
   };
 
   const startEdit = (h) => {
@@ -77,7 +77,7 @@ export default function CalendarTab() {
   const remove = async (h) => {
     if (!window.confirm(t("holiday.removeConfirm", { name: h.name }))) return;
     try { await api.delete(`/admin/holidays/${h.holiday_id}`); toast.success(t("holiday.removed")); load(year); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Could not remove"); }
+    catch (e) { toast.error(e?.response?.data?.detail || t("holiday.removeFail")); }
   };
 
   const fmt = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(locale, { weekday: "short", day: "2-digit", month: "long" });

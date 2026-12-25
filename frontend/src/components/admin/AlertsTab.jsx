@@ -6,8 +6,7 @@ import AlertHistory from "@/components/AlertHistory";
 import PhoneAlertsCard from "@/components/admin/PhoneAlertsCard";
 import { BellRinging } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
-
-const today = () => new Date().toLocaleDateString("en-CA");
+import { today } from "@/lib/format";
 const inputCls = "bg-background border border-border px-3 py-1.5 text-sm font-mono";
 
 export default function AlertsTab() {

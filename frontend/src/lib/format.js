@@ -12,18 +12,18 @@ export const fmtDay = (d, locale) => d
   ? new Date(`${d}T00:00:00+05:30`).toLocaleDateString(locale || "en-IN", { day: "2-digit", month: "short", timeZone: APP_TZ })
   : "—";
 
-export const fmtDuration = (mins) => {
+export const fmtDuration = (mins, t) => {
   if (mins == null) return "—";
   const h = Math.floor(mins / 60); const m = mins % 60;
-  return `${h}h ${m}m`;
+  return t ? t("reports.hm", { h, m }) : `${h}h ${m}m`;
 };
 
-export const fmtAgo = (iso) => {
-  if (!iso) return "no ping yet";
+export const fmtAgo = (iso, t) => {
+  if (!iso) return t ? t("live.noPing") : "no ping yet";
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  return `${Math.floor(s / 3600)}h ago`;
+  if (s < 60) return t ? t("live.agoS", { s }) : `${s}s ago`;
+  if (s < 3600) return t ? t("live.agoM", { m: Math.floor(s / 60) }) : `${Math.floor(s / 60)}m ago`;
+  return t ? t("live.agoH", { h: Math.floor(s / 3600) }) : `${Math.floor(s / 3600)}h ago`;
 };
 
 export const fmtAcc = (m) => {

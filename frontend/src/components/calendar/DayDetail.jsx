@@ -13,6 +13,29 @@ import ProxyBadge from "@/components/ProxyBadge";
 
 const hhmm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 
+const shotLabel = (shot, t) => {
+  if (shot.kind === "punch_in") return t("photo.punchIn");
+  if (shot.kind === "punch_out") return t("photo.punchOut");
+  if (shot.kind === "break_start") return shot.breakIndex ? t("photo.breakNStart", { n: shot.breakIndex }) : t("photo.breakStart");
+  if (shot.kind === "break_resume") return shot.breakIndex ? t("photo.breakNResume", { n: shot.breakIndex }) : t("photo.breakResume");
+  return shot.label;
+};
+
+const shotNote = (shot, t) => {
+  if (!shot?.note) return "";
+  if (shot.note === "Photo deleted after retention period") return t("photo.purged");
+  if (shot.note === "Still on break") return t("photo.stillOnBreak");
+  if (shot.note === "Closed automatically — no resume selfie") return t("photo.closedNoResume");
+  if (shot.note === "No resume selfie") return t("photo.noResume");
+  if (shot.note === "No photo") return t("photo.noPhoto");
+  if (shot.note === "Not checked out") return t("photo.notOut");
+  return shot.note;
+};
+
+const shotPlace = (place, t) => (place === "Location not recorded" ? t("photo.noLocation") : place);
+
+export { shotLabel, shotNote, shotPlace };
+
 const CorrectionForm = ({ day, onDone, onCancel }) => {
   const { t } = useI18n();
   const s = day.sessions[0];
@@ -66,7 +89,7 @@ const Session = ({ s }) => {
       <span className="inline-flex items-center gap-1.5"><SignIn size={14} className="text-[#16A34A]"/> <span className="font-mono">{fmtTime(s.check_in)}</span></span>
       <span className="text-muted-foreground">→</span>
       <span className="inline-flex items-center gap-1.5"><SignOut size={14} className="text-[#DC2626]"/> <span className="font-mono">{s.check_out ? fmtTime(s.check_out) : t("day.onDuty")}</span></span>
-      <span className="font-mono font-semibold">{fmtDuration(s.net_work_minutes || 0)}</span>
+      <span className="font-mono font-semibold">{fmtDuration(s.net_work_minutes || 0, t)}</span>
     </div>
     {(punchIn.verified || punchOut.verified) && (
       <div className="flex flex-wrap gap-2" data-testid={`day-face-${s.record_id}`}>
@@ -91,7 +114,7 @@ const Session = ({ s }) => {
           const resumed = faceProof(b, "end");
           return (
             <span key={b.break_id || i} className="mr-3 inline-flex items-center gap-1">
-              break {fmtTime(b.start)}–{b.end ? fmtTime(b.end) : "…"}
+              {t("day.breakSpan", { start: fmtTime(b.start), end: b.end ? fmtTime(b.end) : "…" })}
               {started.verified && <FaceLine proof={started}/>}
               {resumed.verified && <FaceLine proof={resumed}/>}
             </span>
@@ -119,7 +142,7 @@ export const DayDetail = ({ day, today, onChanged, onOpenPhotos }) => {
       <div className="flex items-center justify-between gap-2">
         <div>
           <div className="font-semibold">{label}</div>
-          <div className="text-xs text-muted-foreground">{day.holiday || (day.leave ? `${day.leave.leave_type || "Leave"}${day.leave.half_day ? " (half day)" : ""}` : "")}</div>
+          <div className="text-xs text-muted-foreground">{day.holiday || (day.leave ? `${(!day.leave.leave_type || day.leave.leave_type === "Leave") ? t("day.leaveFallback") : day.leave.leave_type}${day.leave.half_day ? ` (${t("day.halfDay")})` : ""}` : "")}</div>
         </div>
         <span className={`text-xs px-2 py-1 rounded ${st.cell}`} data-testid="day-status">{t(`status.${day.status}`)}</span>
       </div>
@@ -148,13 +171,13 @@ export const DayDetail = ({ day, today, onChanged, onOpenPhotos }) => {
             {shots.map((s) => (
               <button key={s.id} type="button" onClick={() => onOpenPhotos?.(s.index)} data-testid={`day-photo-open-${s.index}`}
                 className="shrink-0 min-h-11 px-3 border border-border text-xs inline-flex items-center gap-1.5 hover:bg-secondary">
-                <Camera size={14} weight="bold"/> {s.label}
+                <Camera size={14} weight="bold"/> {shotLabel(s, t)}
               </button>
             ))}
           </div>
         </div>
       )}
-      {day.sessions.length > 0 && <div className="text-sm flex justify-between"><span className="text-muted-foreground">{t("day.total")}</span><span className="font-mono font-semibold" data-testid="day-total">{fmtDuration(day.net_work_minutes)}</span></div>}
+      {day.sessions.length > 0 && <div className="text-sm flex justify-between"><span className="text-muted-foreground">{t("day.total")}</span><span className="font-mono font-semibold" data-testid="day-total">{fmtDuration(day.net_work_minutes, t)}</span></div>}
       {day.regularization && (
         <div className="text-xs border border-border p-2" data-testid="day-correction-status">
           {t("day.correction")} {day.regularization.check_in}–{day.regularization.check_out}: <b>{t(`status.${day.regularization.status}`)}</b>

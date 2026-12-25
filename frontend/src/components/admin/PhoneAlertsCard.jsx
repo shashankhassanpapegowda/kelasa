@@ -5,19 +5,6 @@ import { pushSupported, isIOS, isStandalone, currentSubscription, enablePush, di
 import { DeviceMobile, BellSimpleRinging, BellSimpleSlash, PaperPlaneTilt, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
 
-const COPY = {
-  admin: {
-    title: "Phone alerts",
-    off: "Get a notification on this phone when someone leaves a branch area — even when the console is closed.",
-    on: "This device gets leaving-area alerts and each repeat while they stay outside.",
-  },
-  employee: {
-    title: "Phone notifications",
-    off: "Get a notification on this phone when leave is decided, a payslip is ready, or a new announcement is posted.",
-    on: "Choose below what this phone should be notified about.",
-  },
-};
-
 export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) {
   const { t } = useI18n();
   const [state, setState] = useState("loading");
@@ -30,7 +17,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const [busy, setBusy] = useState(false);
   const copy = audience === "employee"
     ? { title: t("phone.title"), off: t("phone.off"), on: t("phone.on") }
-    : { title: t("phone.adminTitle"), off: COPY.admin.off, on: COPY.admin.on };
+    : { title: t("phone.adminTitle"), off: t("phone.adminOff"), on: t("phone.adminOn") };
 
   const refresh = async () => {
     if (!pushSupported()) return setState(isIOS() && !isStandalone() ? "ios-install" : "unsupported");
@@ -58,7 +45,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
   const run = (fn, ok) => async () => {
     setBusy(true);
     try { await fn(); if (ok) toast.success(ok); await refresh(); }
-    catch (e) { toast.error(e?.response?.data?.detail || e?.message || "Something went wrong"); await refresh(); }
+    catch (e) { toast.error(e?.response?.data?.detail || e?.message || t("phone.genericFail")); await refresh(); }
     finally { setBusy(false); }
   };
   const test = run(async () => {
@@ -66,8 +53,8 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
     if (!data.sent) throw new Error(t("phone.testFail"));
     toast.success(t("phone.testSent", { count: data.sent }));
   });
-  const toggleSound = run(() => updateDevice({ silent: !silent }), silent ? "Sound on for this phone" : "Silent on this phone");
-  const togglePref = (key, label) => run(() => updateDevice({ [key]: !prefs[key] }), `${label} ${prefs[key] ? "off" : "on"}`);
+  const toggleSound = run(() => updateDevice({ silent: !silent }), silent ? t("phone.soundOn") : t("phone.silentOn"));
+  const togglePref = (key, label) => run(() => updateDevice({ [key]: !prefs[key] }), t(prefs[key] ? "phone.prefOff" : "phone.prefOn", { label }));
   const personal = [["payslips", t("phone.payslips")], ["bank_updates", t("phone.bank")], ["attendance_corrections", t("phone.corrections")]];
   const switches = audience === "employee"
     ? [["leave_updates", t("phone.leave")], ...personal, ["reminders", t("phone.reminders")], ["announcements", t("phone.announcements")], ["celebrations", t("phone.celebrations")], ["messages", t("phone.messages")]]
@@ -108,7 +95,7 @@ export default function PhoneAlertsCard({ audience = "admin", refreshKey = 0 }) 
                 <button key={key} onClick={togglePref(key, label)} disabled={busy} data-testid={`phone-pref-${key}`}
                   className={`text-[11px] px-2 py-1 border inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${prefs[key] ? "border-[#00A86B] text-ok-ink" : "border-border text-muted-foreground line-through"}`}>
                   <span className={`w-1.5 h-1.5 ${prefs[key] ? "bg-ok" : "bg-muted-foreground"}`}/>
-                  {label} · {prefs[key] ? "ON" : "OFF"}
+                  {label} · {prefs[key] ? t("common.on") : t("common.off")}
                 </button>
               ))}
             </div>

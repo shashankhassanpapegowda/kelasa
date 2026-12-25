@@ -38,7 +38,7 @@ const ListView = ({ days, onSelect }) => {
             )}
           </div>
           {dayHasSelfies(d) && <Camera size={16} weight="fill" className="text-muted-foreground shrink-0" data-testid={`list-photo-${d.date}`} aria-hidden="true"/>}
-          <div className="font-mono text-sm font-semibold">{d.sessions.length ? fmtDuration(d.net_work_minutes) : ""}</div>
+          <div className="font-mono text-sm font-semibold">{d.sessions.length ? fmtDuration(d.net_work_minutes, t) : ""}</div>
         </button>
       );
     })}
@@ -62,7 +62,7 @@ const MonthSummary = ({ summary, fallbackCounts, worked }) => {
     [t("cal.holidays"), summary ? num(s.holidays) : "—", "holidays"],
     [t("cal.weeklyOffs"), summary ? num(s.weekly_offs) : "—", "weekly-offs"],
     [t("cal.absent"), summary ? num(s.lop) : (fallbackCounts.absent || 0), "absent"],
-    [t("cal.overtime"), summary ? fmtDuration(s.overtime_minutes) : fmtDuration(0), "overtime"],
+    [t("cal.overtime"), summary ? fmtDuration(s.overtime_minutes, t) : fmtDuration(0, t), "overtime"],
     [t("cal.daysPaid"), summary ? num(s.ndp) : "—", "days-paid"],
   ];
   return (
@@ -76,7 +76,7 @@ const MonthSummary = ({ summary, fallbackCounts, worked }) => {
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-muted-foreground">{t("cal.summaryNote", { worked: fmtDuration(worked) })}</p>
+      <p className="text-[11px] text-muted-foreground">{t("cal.summaryNote", { worked: fmtDuration(worked, t) })}</p>
     </div>
   );
 };
@@ -95,7 +95,7 @@ const MyCorrections = ({ items }) => {
           <div key={r.request_id} className="py-2.5 flex items-center justify-between gap-3 text-sm" data-testid={`my-correction-${r.request_id}`}>
             <div>
               <div className="font-medium">{new Date(`${r.date}T00:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" })} · <span className="font-mono">{r.check_in}–{r.check_out}</span></div>
-              <div className="text-xs text-muted-foreground truncate max-w-[240px]">{r.manager_note ? `Manager: ${r.manager_note}` : r.reason}</div>
+              <div className="text-xs text-muted-foreground truncate max-w-[240px]">{r.manager_note ? t("cal.managerNote", { note: r.manager_note }) : r.reason}</div>
             </div>
             <span className={`text-[11px] px-2 py-0.5 ${r.status === "approved" ? "bg-[#E7F7EE] text-[#15803D]" : r.status === "rejected" ? "bg-[#FDE4E4] text-[#DC2626]" : "bg-[#FEF3C7] text-[#B45309]"}`}>{t(`status.${r.status}`)}</span>
           </div>

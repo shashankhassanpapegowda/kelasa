@@ -81,15 +81,15 @@ export default function LeavePage() {
       action: {
         label: t("leave.pushOn"),
         onClick: async () => {
-          try { await enablePush(); toast.success("Notifications turned on"); setPushKey(k => k + 1); }
-          catch (e) { toast.error(e?.response?.data?.detail || e?.message || "Could not turn on"); }
+          try { await enablePush(); toast.success(t("phone.enabled")); setPushKey(k => k + 1); }
+          catch (e) { toast.error(e?.response?.data?.detail || e?.message || t("leave.pushFail")); }
         },
       },
     });
   };
 
   const cancel = async (r) => {
-    if (!window.confirm("Cancel this leave request?")) return;
+    if (!window.confirm(t("leave.cancelConfirm"))) return;
     try { await api.post(`/leave/${r.leave_id}/cancel`); toast.success(t("leave.cancelled")); load(); }
     catch (e) { toast.error(e?.response?.data?.detail || t("leave.cancelFail")); }
   };
@@ -107,7 +107,7 @@ export default function LeavePage() {
           {holidays[0] && (
             <div className="mt-6 border border-border bg-card p-4" data-testid="leave-next-holiday">
               <div className="label-overline mb-1">{t("hub.nextHoliday")}</div>
-              <div className="text-sm">{fmtDay(holidays[0].date)} · {holidays[0].name}</div>
+              <div className="text-sm">{fmtDay(holidays[0].date, locale)} · {holidays[0].name}</div>
             </div>
           )}
 
@@ -115,7 +115,7 @@ export default function LeavePage() {
             {balances.map(b => (
               <div key={b.type_id} className="p-5 border-b lg:border-b-0 border-r last:border-r-0 border-border" data-testid={`balance-${b.code}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="label-overline">{b.name}</span>
+                  <span className="label-overline">{b.name === "Leave" ? t("leave.typeFallback") : b.name}</span>
                   <span className="w-2 h-2" style={{ background: b.color }}/>
                 </div>
                 <div className="stat-value mt-3">{b.available}</div>
@@ -136,7 +136,7 @@ export default function LeavePage() {
               <div className="p-4 space-y-3">
                 <div>
                   <label className="label-overline mb-1.5 block">{t("leave.type")}</label>
-                  <div className="text-sm" data-testid="leave-type-select">{t("leave.typeHelp", { name: types[0]?.name || t("leave.typeFallback") })}</div>
+                  <div className="text-sm" data-testid="leave-type-select">{t("leave.typeHelp", { name: (!types[0]?.name || types[0].name === "Leave") ? t("leave.typeFallback") : types[0].name })}</div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -159,7 +159,7 @@ export default function LeavePage() {
                 <p className="text-xs text-muted-foreground">{t("leave.rule")}</p>
                 {sandwich && preview?.warning_dates?.length > 0 && (
                   <div className="text-sm border border-danger/40 bg-danger/10 px-3 py-2" data-testid="sandwich-lop-warning">
-                    {t("leave.sandwich", { dates: preview.warning_dates.map(d => fmtDay(d)).join(", ") })}
+                    {t("leave.sandwich", { dates: preview.warning_dates.map(d => fmtDay(d, locale)).join(", ") })}
                   </div>
                 )}
                 <div>
@@ -223,7 +223,7 @@ export default function LeavePage() {
               <div className="divide-y divide-border" data-testid="upcoming-holidays">
                 {holidays.map(h => (
                   <div key={h.holiday_id} className="p-3 flex items-center gap-3">
-                    <span className="font-mono text-xs text-muted-foreground w-28">{fmtDay(h.date)}</span>
+                    <span className="font-mono text-xs text-muted-foreground w-28">{fmtDay(h.date, locale)}</span>
                     <span className="text-sm">{h.name}</span>
                   </div>
                 ))}
@@ -251,7 +251,7 @@ export default function LeavePage() {
                     </div>
                     {a.body && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{a.body}</p>}
                     <div className="text-[10px] font-mono text-muted-foreground mt-2 flex items-center gap-2 flex-wrap">
-                      <span>{a.author_name} · {new Date(a.created_at).toLocaleDateString()}</span>
+                      <span>{a.author_name} · {new Date(a.created_at).toLocaleDateString(locale || "en-IN", { timeZone: "Asia/Kolkata" })}</span>
                       {a.unread ? (
                         <button type="button" disabled={acking === a.announcement_id} data-testid={`notice-ack-${a.announcement_id}`}
                           className="underline text-foreground disabled:opacity-50"

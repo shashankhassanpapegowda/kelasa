@@ -3,6 +3,8 @@ import AuthPhoto from "@/components/AuthPhoto";
 import { FaceVerifiedBadge } from "@/components/FaceVerified";
 import { fmtTime } from "@/lib/format";
 import { CaretLeft, CaretRight, X } from "@phosphor-icons/react";
+import { useI18n } from "@/lib/i18n";
+import { shotLabel, shotNote, shotPlace } from "@/components/calendar/DayDetail";
 
 /**
  * Full-screen viewer for one day's selfies.
@@ -11,6 +13,7 @@ import { CaretLeft, CaretRight, X } from "@phosphor-icons/react";
  * Images come from AuthPhoto, which fetches /api/files with the session.
  */
 export default function PhotoLightbox({ shots, index = 0, onClose }) {
+  const { t, locale } = useI18n();
   const [cursor, setCursor] = useState(index);
   const touch = useRef(null);
   const count = shots?.length || 0;
@@ -61,7 +64,7 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`${shot.label} selfie`}
+        aria-label={t("photo.selfieAlt", { label: shotLabel(shot, t) })}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onTouchStart={onTouchStart}
@@ -70,15 +73,15 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
       >
         <div className="flex items-start justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
-            <div className="text-base font-semibold" data-testid="day-photo-label">{shot.label}</div>
-            <div className="font-mono text-sm text-white/80" data-testid="day-photo-time">{shot.time ? fmtTime(shot.time) : "—"}</div>
+            <div className="text-base font-semibold" data-testid="day-photo-label">{shotLabel(shot, t)}</div>
+            <div className="font-mono text-sm text-white/80" data-testid="day-photo-time">{shot.time ? fmtTime(shot.time, locale) : "—"}</div>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="shrink-0 min-h-11 min-w-11 grid place-items-center"
             data-testid="day-photo-lightbox-close"
-            aria-label="Close photos"
+            aria-label={t("photo.close")}
           >
             <X size={22} weight="bold"/>
           </button>
@@ -88,7 +91,7 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
           {shot.path ? (
             <AuthPhoto
               path={shot.path}
-              alt={`${shot.label} selfie`}
+              alt={t("photo.selfieAlt", { label: shotLabel(shot, t) })}
               className="w-full max-h-[70dvh] object-contain"
               fallback={<div className="w-full aspect-[4/3] bg-white/10"/>}
             />
@@ -98,7 +101,7 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
             </div>
           ) : (
             <div className="w-full aspect-[4/3] max-h-[50dvh] grid place-items-center text-center text-sm text-white/80 px-6" data-testid="day-photo-missing">
-              {shot.note}
+              {shotNote(shot, t)}
             </div>
           )}
           <button
@@ -107,7 +110,7 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
             disabled={safe === 0}
             className="absolute left-1 top-1/2 -translate-y-1/2 min-h-11 min-w-11 grid place-items-center disabled:opacity-30"
             data-testid="day-photo-prev"
-            aria-label="Previous photo"
+            aria-label={t("photo.prev")}
           >
             <CaretLeft size={26} weight="bold"/>
           </button>
@@ -117,14 +120,14 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
             disabled={safe >= count - 1}
             className="absolute right-1 top-1/2 -translate-y-1/2 min-h-11 min-w-11 grid place-items-center disabled:opacity-30"
             data-testid="day-photo-next"
-            aria-label="Next photo"
+            aria-label={t("photo.next")}
           >
             <CaretRight size={26} weight="bold"/>
           </button>
         </div>
 
         <div className="px-4 py-3 space-y-1">
-          <div className="text-sm text-white/90" data-testid="day-photo-place">{shot.place}</div>
+          <div className="text-sm text-white/90" data-testid="day-photo-place">{shotPlace(shot.place, t)}</div>
           <div className="font-mono text-xs text-white/60" data-testid="day-photo-index">{safe + 1} / {count}</div>
         </div>
       </div>

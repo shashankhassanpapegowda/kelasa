@@ -135,7 +135,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
               </div>
               </div>
               <div className="text-left xl:text-right min-w-0 w-full xl:w-auto xl:max-w-xl pl-[52px] xl:pl-0">
-                <div className="font-mono text-sm">{fmtDuration(emp.today_minutes)}</div>
+                <div className="font-mono text-sm">{fmtDuration(emp.today_minutes, t)}</div>
                 <div className="flex items-center gap-2 mt-1 xl:justify-end flex-wrap">
                   <button onClick={() => setViewing(emp)} className="text-[10px] label-overline hover:text-primary inline-flex items-center gap-1" data-testid={`profile-emp-${emp.user_id}`}>
                     <IdentificationCard size={11} weight="bold"/> {t("team.profile")}

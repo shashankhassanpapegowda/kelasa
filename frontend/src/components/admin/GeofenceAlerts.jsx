@@ -95,7 +95,7 @@ export default function GeofenceAlerts({ onShowMap }) {
                 )}
               </div>
               <div className="text-xs text-muted-foreground font-mono">
-                {t("geo.detail", { metres: a.distance_m, branch: a.nearest_branch, left: fmtAgo(a.created_at), seen: fmtAgo(a.last_seen_at) })}
+                {t("geo.detail", { metres: a.distance_m, branch: a.nearest_branch, left: fmtAgo(a.created_at, t), seen: fmtAgo(a.last_seen_at, t) })}
               </div>
             </div>
             <div className="flex items-center gap-3">

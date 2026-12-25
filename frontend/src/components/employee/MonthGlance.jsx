@@ -10,7 +10,7 @@ export default function MonthGlance({ glance }) {
     [t("hub.lateDays"), glance.late_days ?? 0, "hub-late-days"],
     [t("hub.lateMins"), glance.total_late_minutes ?? 0, "hub-late-mins"],
     [t("hub.leaves"), glance.leaves_used ?? 0, "hub-leaves"],
-    [t("hub.hours"), formatHours(glance.net_work_minutes), "hub-hours"],
+    [t("hub.hours"), formatHours(glance.net_work_minutes, t), "hub-hours"],
   ];
   return (
     <section className="mt-6 border border-border bg-card" data-testid="month-glance">

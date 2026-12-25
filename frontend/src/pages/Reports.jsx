@@ -183,7 +183,7 @@ export default function Reports() {
                   <th className="text-right p-3">{t("reports.lateDays")}</th>
                   <th className="text-right p-3">{t("reports.lateMins")}</th>
                   <th className="text-right p-3">{t("reports.netWork")}</th>
-                  <th className="text-right p-3">{t("overview.break")}</th>
+                  <th className="text-right p-3">{t("reports.breakHead")}</th>
                   <th className="text-right p-3">{t("reports.overBrk")}</th>
                 </tr>
               </thead>
@@ -198,7 +198,7 @@ export default function Reports() {
                       {r.shift_start ? `${r.shift_start}${r.shift_end ? ` – ${r.shift_end}` : ""}` : <span className="text-yellow-700">—</span>}
                       <div className="text-[10px] text-muted-foreground">{t("reports.brk", { mins: r.break_max_minutes })}</div>
                     </td>
-                    <td className="p-3 text-xs max-w-[220px]" data-label={t("reports.punchedAt")}>{r.punch_branches || "—"}</td>
+                    <td className="p-3 text-xs max-w-[220px]" data-label={t("reports.punchedAt")}>{(r.punch_branches || "—").replaceAll("Outside / no zone", t("branch.outside"))}</td>
                     <td className="p-3 font-mono text-right" data-label={t("status.present")}>{r.present_days}</td>
                     <td className={`p-3 font-mono text-right ${r.absent_days > 0 ? "text-danger" : ""}`} data-label={t("status.absent")}>{r.absent_days}</td>
                     <td className="p-3 font-mono text-right text-muted-foreground" data-label={t("reports.offNoShift")}>{r.weekly_off_days} · {r.no_shift_days}</td>
@@ -208,7 +208,7 @@ export default function Reports() {
                       {fmtHm(r.total_work_minutes)}
                       {r.auto_closed_sessions > 0 && <div className="text-[10px] font-normal text-yellow-700" title={t("reports.autoClosedTitle")} data-testid={`auto-closed-${r.user_id}`}>{t("reports.autoClosed", { count: r.auto_closed_sessions })}</div>}
                     </td>
-                    <td className="p-3 font-mono text-right" data-label={t("overview.break")}>{t("reports.breakMins", { mins: r.total_break_minutes })}</td>
+                    <td className="p-3 font-mono text-right" data-label={t("reports.breakHead")}>{t("reports.breakMins", { mins: r.total_break_minutes })}</td>
                     <td className={`p-3 font-mono text-right ${r.over_break_days > 0 ? "text-yellow-800" : ""}`} data-label={t("reports.overBrk")}>{r.over_break_days}</td>
                   </tr>
                 ))}

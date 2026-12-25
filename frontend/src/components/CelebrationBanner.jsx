@@ -104,7 +104,7 @@ function TeamBanner({ list, onWish }) {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium truncate">{c.name}</div>
-                <div className="text-xs text-muted-foreground truncate">{c.kind === "birthday" ? t("celeb.birthday") : t("celeb.years", { years: c.years, kind: t(LABEL_KEY[c.kind]) })}</div>
+                <div className="text-xs text-muted-foreground truncate">{c.kind === "birthday" ? t("celeb.birthday") : t("celeb.years", { years: c.years, label: t(LABEL_KEY[c.kind]) })}</div>
               </div>
               {c.my_wish_id ? (
                 <Link to={`/wishes?open=${c.my_wish_id}`} className="text-[10px] label-overline text-[#00A86B] inline-flex items-center gap-1 shrink-0" data-testid={`banner-wished-${c.user_id}-${c.kind}`}>
