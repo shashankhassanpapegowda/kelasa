@@ -79,6 +79,10 @@ def _proxy_punch(record: dict, prefix: str) -> bool:
     return bool(record.get(f"{prefix}_proxy"))
 
 
+def _slot_photo(container: dict, prefix: str) -> tuple[Optional[str], bool]:
+    return container.get(f"{prefix}_photo_path"), bool(container.get(f"{prefix}_photo_expired"))
+
+
 def face_mismatch_events(records: Iterable[dict]) -> list[dict]:
     events = []
     for record in records:
@@ -87,11 +91,14 @@ def face_mismatch_events(records: Iterable[dict]) -> list[dict]:
                 continue
             reason, verified = _reason_of(record, prefix)
             if is_face_mismatch(reason, verified):
+                photo, expired = _slot_photo(record, prefix)
                 events.append({
                     "record_id": record.get("record_id"),
                     "kind": kind,
                     "reason": reason,
                     "at": record.get(kind) or record.get("check_in"),
+                    "photo_path": photo,
+                    "photo_expired": expired and not photo,
                 })
         for brk in record.get("breaks") or []:
             if not isinstance(brk, dict):
@@ -99,11 +106,14 @@ def face_mismatch_events(records: Iterable[dict]) -> list[dict]:
             for prefix, kind in (("start", "break_start"), ("end", "break_end")):
                 reason, verified = _reason_of(brk, prefix)
                 if is_face_mismatch(reason, verified):
+                    photo, expired = _slot_photo(brk, prefix)
                     events.append({
                         "record_id": record.get("record_id"),
                         "kind": kind,
                         "reason": reason,
                         "at": brk.get("start" if prefix == "start" else "end"),
+                        "photo_path": photo,
+                        "photo_expired": expired and not photo,
                     })
     return events
 
@@ -154,6 +164,7 @@ def record_device_ids(record: dict) -> list[str]:
 def punch_points(record: dict) -> list[dict]:
     points = []
     if not record.get("check_in_proxy") and record.get("check_in_lat") is not None and record.get("check_in_lng") is not None:
+        photo, expired = _slot_photo(record, "check_in")
         points.append({
             "kind": "check_in",
             "lat": record.get("check_in_lat"),
@@ -161,8 +172,11 @@ def punch_points(record: dict) -> list[dict]:
             "accuracy": record.get("check_in_accuracy"),
             "device_id": record.get("check_in_device_id"),
             "at": record.get("check_in"),
+            "photo_path": photo,
+            "photo_expired": expired and not photo,
         })
     if not record.get("check_out_proxy") and record.get("check_out") and record.get("check_out_lat") is not None and record.get("check_out_lng") is not None:
+        photo, expired = _slot_photo(record, "check_out")
         points.append({
             "kind": "check_out",
             "lat": record.get("check_out_lat"),
@@ -170,11 +184,14 @@ def punch_points(record: dict) -> list[dict]:
             "accuracy": record.get("check_out_accuracy"),
             "device_id": record.get("check_out_device_id"),
             "at": record.get("check_out"),
+            "photo_path": photo,
+            "photo_expired": expired and not photo,
         })
     for brk in record.get("breaks") or []:
         if not isinstance(brk, dict):
             continue
         if brk.get("start_lat") is not None and brk.get("start_lng") is not None:
+            photo, expired = _slot_photo(brk, "start")
             points.append({
                 "kind": "break_start",
                 "lat": brk.get("start_lat"),
@@ -182,8 +199,11 @@ def punch_points(record: dict) -> list[dict]:
                 "accuracy": brk.get("start_accuracy"),
                 "device_id": brk.get("start_device_id"),
                 "at": brk.get("start"),
+                "photo_path": photo,
+                "photo_expired": expired and not photo,
             })
         if brk.get("end") and brk.get("end_lat") is not None and brk.get("end_lng") is not None:
+            photo, expired = _slot_photo(brk, "end")
             points.append({
                 "kind": "break_end",
                 "lat": brk.get("end_lat"),
@@ -191,6 +211,8 @@ def punch_points(record: dict) -> list[dict]:
                 "accuracy": brk.get("end_accuracy"),
                 "device_id": brk.get("end_device_id"),
                 "at": brk.get("end"),
+                "photo_path": photo,
+                "photo_expired": expired and not photo,
             })
     return points
 
@@ -199,8 +221,20 @@ def incident_key(kind: str, *parts: str) -> str:
     return ":".join([kind, *[str(p) for p in parts if p is not None]])
 
 
+def _first(doc: dict, details: dict, *keys):
+    for key in keys:
+        if doc.get(key) is not None:
+            return doc.get(key)
+        if details.get(key) is not None:
+            return details.get(key)
+    return None
+
+
 def public_alert(doc: dict) -> dict:
     status = "acknowledged" if doc.get("acknowledged_at") or doc.get("status") == "acknowledged" else "open"
+    details = doc.get("details") or {}
+    photo = _first(doc, details, "photo_path")
+    expired = bool(doc.get("photo_expired") or details.get("photo_expired")) and not photo
     return {
         "alert_id": doc.get("alert_id"),
         "type": doc.get("type"),
@@ -211,13 +245,25 @@ def public_alert(doc: dict) -> dict:
         "site": doc.get("site"),
         "date": doc.get("date"),
         "summary": doc.get("summary"),
-        "details": doc.get("details") or {},
+        "details": details,
         "created_at": doc.get("created_at"),
         "updated_at": doc.get("updated_at"),
         "acknowledged_at": doc.get("acknowledged_at"),
         "acknowledged_by": doc.get("acknowledged_by"),
         "acknowledged_by_name": doc.get("acknowledged_by_name"),
         "involved_user_ids": doc.get("involved_user_ids") or ([doc["user_id"]] if doc.get("user_id") else []),
+        "lat": _first(doc, details, "lat"),
+        "lng": _first(doc, details, "lng"),
+        "accuracy": _first(doc, details, "accuracy"),
+        "distance_m": _first(doc, details, "distance_m"),
+        "nearest_branch": _first(doc, details, "nearest_branch", "branch_name") or doc.get("site"),
+        "branch_lat": _first(doc, details, "branch_lat"),
+        "branch_lng": _first(doc, details, "branch_lng"),
+        "branch_radius_m": _first(doc, details, "branch_radius_m"),
+        "branch_address": _first(doc, details, "branch_address"),
+        "photo_path": photo,
+        "photo_expired": expired,
+        "photo_missing": not photo and not expired,
     }
 
 
@@ -234,6 +280,9 @@ async def upsert_incident(db, doc: dict) -> dict:
             "involved_user_ids": doc.get("involved_user_ids") or existing.get("involved_user_ids") or [],
             "updated_at": now,
         }
+        for key in ("photo_path", "photo_expired", "photo_missing", "photo_captured_at", "lat", "lng"):
+            if key in doc:
+                updates[key] = doc[key]
         # Acknowledgement is sticky for this incident key.
         if existing.get("acknowledged_at") or existing.get("status") == "acknowledged":
             updates["status"] = "acknowledged"
@@ -272,6 +321,8 @@ async def evaluate_face_mismatches(db, user: dict, date: str) -> Optional[dict]:
     events = face_mismatch_events(records)
     if len(events) < FACE_MISMATCH_THRESHOLD:
         return None
+    photo = next((event.get("photo_path") for event in reversed(events) if event.get("photo_path")), None)
+    expired = any(event.get("photo_expired") for event in events) and not photo
     return await upsert_incident(db, {
         "type": "face_mismatch",
         "incident_key": incident_key("face_mismatch", user["user_id"], date),
@@ -284,6 +335,9 @@ async def evaluate_face_mismatches(db, user: dict, date: str) -> Optional[dict]:
             f"{user.get('name') or user['user_id']} had {len(events)} face mismatches on {date} "
             f"(flag at {FACE_MISMATCH_THRESHOLD} on the same day)"
         ),
+        "photo_path": photo,
+        "photo_expired": expired,
+        "photo_missing": not photo and not expired,
         "details": {
             "count": len(events),
             "threshold": FACE_MISMATCH_THRESHOLD,
@@ -319,11 +373,23 @@ async def evaluate_out_of_branch(db, user: dict, record: dict) -> list[dict]:
                 "distance_m": distance,
                 "threshold_m": OUT_OF_BRANCH_METERS,
                 "branch_name": branch.get("name"),
+                "branch_lat": branch.get("lat"),
+                "branch_lng": branch.get("lng"),
+                "branch_radius_m": branch.get("radius_m"),
+                "branch_address": branch.get("address"),
                 "kind": point["kind"],
                 "record_id": record.get("record_id"),
                 "lat": point["lat"],
                 "lng": point["lng"],
+                "accuracy": point.get("accuracy"),
+                "photo_path": point.get("photo_path"),
+                "photo_expired": bool(point.get("photo_expired")),
             },
+            "lat": point["lat"],
+            "lng": point["lng"],
+            "photo_path": point.get("photo_path"),
+            "photo_expired": bool(point.get("photo_expired")),
+            "photo_missing": not point.get("photo_path") and not point.get("photo_expired"),
         }))
     return created
 

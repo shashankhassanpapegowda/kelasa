@@ -9,6 +9,7 @@ function Avatar({ path, name, size = "w-20 h-20" }) {
   return (
     <AuthPhoto
       path={path}
+      title={name}
       className={`${size} rounded-full object-cover border border-border`}
       fallback={<div className={`${size} rounded-full bg-secondary grid place-items-center text-2xl font-semibold`}>{initials(name)}</div>}
     />

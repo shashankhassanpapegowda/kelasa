@@ -124,7 +124,7 @@ function AvatarSection({ p, onChange }) {
   return (
     <Section icon={Camera} title={t("profile.photo")} testid="profile-avatar-section">
       <div className="flex items-center gap-5">
-        <AuthPhoto key={p.avatar_path || "none"} path={p.avatar_path} className="w-24 h-24 rounded-full object-cover border border-border"
+        <AuthPhoto key={p.avatar_path || "none"} path={p.avatar_path} title={p.name} caption={t("profile.photo")} className="w-24 h-24 rounded-full object-cover border border-border"
           fallback={<div className="w-24 h-24 rounded-full bg-secondary grid place-items-center text-3xl font-semibold">{p.name?.[0]}</div>}/>
         <div className="space-y-2">
           <div className="text-sm font-medium" data-testid="profile-name">{p.name}</div>
@@ -168,7 +168,7 @@ function FaceEnrollSection({ p, onEnrolled }) {
       <p className="text-sm text-muted-foreground">{p.face_enrolled ? t("face.enrolled") : t("face.enrollHelp")}</p>
       <div className="flex items-center gap-4">
         {p.face_photo_path && (
-          <AuthPhoto path={p.face_photo_path} className="w-16 h-16 object-cover border border-border" fallback={<div className="w-16 h-16 bg-secondary"/>}/>
+          <AuthPhoto path={p.face_photo_path} title={p.name} caption={t("face.enrollTitle")} className="w-16 h-16 object-cover border border-border" fallback={<div className="w-16 h-16 bg-secondary"/>}/>
         )}
         <button type="button" onClick={() => setOpen(true)} disabled={busy} data-testid="profile-face-enroll-btn"
           className="bg-foreground text-background px-3 py-2 text-sm hover:bg-primary disabled:opacity-50">

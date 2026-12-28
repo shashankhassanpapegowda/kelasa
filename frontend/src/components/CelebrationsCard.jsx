@@ -89,7 +89,7 @@ function Person({ c, big, onWish }) {
   return (
     <div className={`flex items-center gap-3 min-w-0 ${big ? "pr-1" : "px-4 py-3"}`} data-testid={`celebration-${c.user_id}-${c.kind}`}>
       <div className="relative shrink-0">
-        <AuthPhoto path={c.avatar_path} className={`${size} rounded-full object-cover border border-border`}
+        <AuthPhoto path={c.avatar_path} title={c.name} className={`${size} rounded-full object-cover border border-border`}
           fallback={<div className={`${size} rounded-full bg-secondary grid place-items-center text-sm font-medium`}>{c.name?.[0]}</div>}/>
         <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full grid place-items-center text-white" style={{ background: color }}>
           <Icon size={11} weight="fill"/>

@@ -34,6 +34,8 @@ import export_job
 import face_engine
 import punch_photos
 import selfie_retention
+import flagged_retention
+import photo_access
 import anomalies
 import audit_log
 import proxy_attendance
@@ -548,7 +550,14 @@ async def track_zone(user: dict, record: dict, lat: float, lng: float, accuracy:
     if inside and open_alert:
         await resolve_alerts({"alert_id": open_alert["alert_id"]}, now_iso, f"back inside {inside}")
     elif not inside and open_alert:
-        updates = {"lat": lat, "lng": lng, "distance_m": int(gap), "nearest_branch": nearest["name"], "last_seen_at": now_iso}
+        updates = {
+            "lat": lat, "lng": lng, "accuracy": accuracy, "distance_m": int(gap),
+            "nearest_branch": nearest["name"], "last_seen_at": now_iso,
+            **branch_snapshot(nearest),
+        }
+        if not open_alert.get("photo_path") and not open_alert.get("photo_expired"):
+            snap = snapshot_ooo_photo(user["user_id"], open_alert["alert_id"], record)
+            updates.update(snap)
         # One open alert per shift. A later or delayed outside ping updates that
         # row; it must not start a second breach or undo an acknowledgement.
         if not open_alert.get("acknowledged_at"):
@@ -575,6 +584,8 @@ async def track_zone(user: dict, record: dict, lat: float, lng: float, accuracy:
             "user_id": user["user_id"], "name": user.get("name"), "record_id": record["record_id"],
             "date": record["date"], "lat": lat, "lng": lng, "accuracy": accuracy,
             "distance_m": int(gap), "nearest_branch": nearest["name"],
+            **branch_snapshot(nearest),
+            **snapshot_ooo_photo(user["user_id"], alert_id, record),
             "created_at": now_iso, "last_seen_at": now_iso, "resolved_at": None,
             "acknowledged_by": None, "acknowledged_at": None,
         })
@@ -950,6 +961,90 @@ async def note_punch_anomalies(user: dict, record_id: str):
     record = await db.attendance.find_one({"record_id": record_id}, {"_id": 0})
     if record:
         await anomalies.evaluate_record(db, user, record)
+        await attach_ooo_anomaly_photos(user, record)
+
+
+async def attach_ooo_anomaly_photos(user: dict, record: dict):
+    """Give an out-of-branch anomaly its own 45-day copy of the punch photo."""
+    alerts = await db.anomaly_alerts.find(
+        {"type": "out_of_branch", "user_id": user["user_id"], "photo_expired": {"$ne": True}},
+        {"_id": 0},
+    ).to_list(50)
+    for alert in alerts:
+        details = alert.get("details") or {}
+        if details.get("record_id") != record.get("record_id"):
+            continue
+        current = alert.get("photo_path") or ""
+        if photo_access.kind_of(current) == "ooo":
+            continue
+        snap = snapshot_ooo_photo(user["user_id"], alert["alert_id"], record)
+        if not snap.get("photo_path"):
+            if alert.get("photo_path"):
+                continue
+            await db.anomaly_alerts.update_one({"alert_id": alert["alert_id"]}, {"$set": {
+                "photo_missing": True, "photo_expired": False,
+            }})
+            continue
+        merged = dict(details)
+        merged["photo_path"] = snap["photo_path"]
+        merged["photo_expired"] = False
+        await db.anomaly_alerts.update_one({"alert_id": alert["alert_id"]}, {"$set": {
+            **snap, "details": merged,
+        }})
+
+def branch_snapshot(branch: Optional[dict]) -> dict:
+    branch = branch or {}
+    return {
+        "branch_lat": branch.get("lat"),
+        "branch_lng": branch.get("lng"),
+        "branch_radius_m": branch.get("radius_m"),
+        "branch_address": branch.get("address"),
+        "branch_unit_id": branch.get("unit_id"),
+    }
+
+
+def punch_photo_on_record(record: Optional[dict]) -> Optional[str]:
+    """Latest stored punch selfie on this shift, if one was kept."""
+    if not record:
+        return None
+    found = None
+    if record.get("check_in_photo_path"):
+        found = record["check_in_photo_path"]
+    for brk in record.get("breaks") or []:
+        if not isinstance(brk, dict):
+            continue
+        if brk.get("start_photo_path"):
+            found = brk["start_photo_path"]
+        if brk.get("end_photo_path"):
+            found = brk["end_photo_path"]
+    if record.get("check_out_photo_path"):
+        found = record["check_out_photo_path"]
+    return found
+
+
+def snapshot_ooo_photo(user_id: str, alert_id: str, record: Optional[dict]) -> dict:
+    """Copy the shift's punch photo into ooo/ so it can be kept for 45 days.
+
+    A clean face match never wrote a JPEG, so the alert then has no photo.
+    The copy is the only file the 45-day job deletes for this alert.
+    """
+    source = punch_photo_on_record(record)
+    if not source:
+        return {"photo_path": None, "photo_expired": False, "photo_missing": True, "photo_captured_at": None}
+    try:
+        data, _content_type = get_object(source)
+    except Exception:
+        logger.info("Out-of-office alert %s has no readable punch photo at %s", alert_id, source)
+        return {"photo_path": None, "photo_expired": False, "photo_missing": True, "photo_captured_at": None}
+    path = f"{APP_NAME}/ooo/{user_id}/{alert_id}.jpg"
+    put_object(path, data, "image/jpeg")
+    return {
+        "photo_path": path,
+        "photo_expired": False,
+        "photo_missing": False,
+        "photo_captured_at": now_utc().isoformat(),
+    }
+
 
 def scrub_object(path: str):
     try:
@@ -959,6 +1054,22 @@ def scrub_object(path: str):
         raise
     except Exception as e:
         logger.warning(f"Could not scrub {path}: {e}")
+
+
+def delete_photo_file(path: str) -> int:
+    """Delete one stored photo and return the bytes removed. Missing files count as zero."""
+    try:
+        dest = _safe_storage_path(path)
+    except HTTPException:
+        logger.warning("Refusing to delete unsafe photo path %s", path)
+        return 0
+    try:
+        size = dest.stat().st_size if dest.is_file() else 0
+        dest.unlink(missing_ok=True)
+        return size
+    except Exception as exc:
+        logger.warning("Could not delete photo %s: %s", path, exc)
+        return 0
 
 
 def upload_face_image(user_id: str, image_b64: str, kind: str) -> str:
@@ -1371,7 +1482,12 @@ async def download_file(path: str, request: Request):
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != APP_NAME:
         raise HTTPException(status_code=404, detail="File not found")
-    if parts[1] == "chat":
+    if photo_access.is_restricted_photo_path(path):
+        # Profile pictures and punch photos are super-admin only, including
+        # the person's own avatar, enrolment, selfie, visit, and alert photo.
+        if viewer.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Not allowed")
+    elif parts[1] == "chat":
         # Stricter than other photos: the two people in the thread, and an admin.
         # A sub-admin who is not one of those two is refused, even if they manage them.
         await authorize_chat_photo(viewer["user_id"], parts[2])
@@ -2981,7 +3097,11 @@ async def run_selfie_purge() -> int:
         for kind in ("check_in", "check_out"):
             path_key = f"{kind}_photo_path"
             path = r.get(path_key)
-            if path and selfie_retention.photo_taken_before(r.get(kind), cutoff):
+            if (
+                path
+                and selfie_retention.photo_taken_before(r.get(kind), cutoff)
+                and not flagged_retention.is_face_flagged(r, kind)
+            ):
                 await asyncio.to_thread(scrub_object, path)
                 updates[path_key] = None
         breaks = [dict(b) for b in (r.get("breaks") or []) if isinstance(b, dict)]
@@ -2990,7 +3110,11 @@ async def run_selfie_purge() -> int:
             for side in ("start", "end"):
                 path_key = f"{side}_photo_path"
                 path = brk.get(path_key)
-                if path and selfie_retention.photo_taken_before(brk.get(side), cutoff):
+                if (
+                    path
+                    and selfie_retention.photo_taken_before(brk.get(side), cutoff)
+                    and not flagged_retention.is_face_flagged(brk, side)
+                ):
                     await asyncio.to_thread(scrub_object, path)
                     brk[path_key] = None
                     brk[f"{side}_photo_purged"] = True
@@ -3021,6 +3145,25 @@ async def cron_selfie_purge(request: Request):
         raise HTTPException(status_code=400, detail="Invalid body")
     _track(asyncio.create_task(run_selfie_purge()))
     export_job.cleanup_stale()
+    return {"ok": True, "queued": True}
+
+
+async def run_flagged_photo_purge() -> dict:
+    return await flagged_retention.purge_stored_photos(db, delete_photo_file)
+
+
+@api_router.post("/cron/flagged-photo-purge")
+async def cron_flagged_photo_purge(request: Request):
+    """Delete out-of-office and face-flagged photos older than 45 days."""
+    if not _cron_authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        envelope = await request.json()
+    except ValueError:
+        envelope = None
+    if envelope is not None and not isinstance(envelope, dict):
+        raise HTTPException(status_code=400, detail="Invalid body")
+    _track(asyncio.create_task(run_flagged_photo_purge()))
     return {"ok": True, "queued": True}
 
 # ---------- Organisation ----------
@@ -4345,6 +4488,21 @@ async def resolve_alerts(query: dict, resolved_iso: str, reason: str):
             "final_minutes": e["minutes_outside"], "final_level": e["escalation_level"],
         }})
 
+async def hydrate_alert_places(alerts: List[dict]) -> List[dict]:
+    """Fill branch circle fields for alerts saved before those columns existed."""
+    names = [a.get("nearest_branch") for a in alerts if a.get("nearest_branch") and a.get("branch_lat") is None]
+    sites = []
+    if names:
+        sites = await db.sites.find({"name": {"$in": list(set(names))}}, {"_id": 0}).to_list(200)
+    by_name = {site.get("name"): site for site in sites}
+    for alert in alerts:
+        if alert.get("branch_lat") is None and alert.get("nearest_branch"):
+            alert.update({k: v for k, v in branch_snapshot(by_name.get(alert["nearest_branch"])).items() if v is not None or k not in alert})
+        if alert.get("photo_expired"):
+            alert["photo_path"] = None
+    return alerts
+
+
 def enrich_alert(a: dict, every: int) -> dict:
     end = parse_iso(a["resolved_at"]) if a.get("resolved_at") else now_utc()
     minutes = a.get("final_minutes")
@@ -4381,10 +4539,13 @@ async def admin_geofence_alerts(user: dict = Depends(require_manager)):
     recent = await db.geofence_alerts.find(
         {"resolved_at": {"$ne": None}, "created_at": {"$gte": since}, **uf}, {"_id": 0}
     ).sort("created_at", -1).to_list(50)
+    active_rows = [enrich_alert(a, every) for a in active]
+    recent_rows = [enrich_alert(a, every) for a in recent]
+    await hydrate_alert_places(active_rows + recent_rows)
     return {
         "escalate_minutes": every,
-        "active": [enrich_alert(a, every) for a in active],
-        "recent": [enrich_alert(a, every) for a in recent],
+        "active": active_rows,
+        "recent": recent_rows,
     }
 
 async def alert_history(user: dict, from_date: str, to_date: str) -> dict:
@@ -4392,7 +4553,9 @@ async def alert_history(user: dict, from_date: str, to_date: str) -> dict:
     docs = await db.geofence_alerts.find(
         {"date": {"$gte": from_date, "$lte": to_date}, **user_filter(await scoped_user_ids(user))}, {"_id": 0}
     ).sort("created_at", -1).to_list(5000)
-    return {"from": from_date, "to": to_date, "escalate_minutes": every, "alerts": [enrich_alert(a, every) for a in docs]}
+    rows = [enrich_alert(a, every) for a in docs]
+    await hydrate_alert_places(rows)
+    return {"from": from_date, "to": to_date, "escalate_minutes": every, "alerts": rows}
 
 @api_router.get("/admin/geofence-alerts/history")
 async def admin_alert_history(
@@ -6931,6 +7094,69 @@ app.include_router(payroll_router)
 from admin_tools import router as admin_tools_router, configure_admin_tools, ensure_admin_tool_indexes
 configure_admin_tools(get_current_user=get_current_user, database=db, log_activity=log_activity)
 app.include_router(admin_tools_router)
+
+def _header_pairs(response: Response):
+    """Copy headers except the ones a new body must regenerate. Keeps every set-cookie."""
+    pairs = []
+    raw = getattr(response.headers, "raw", None)
+    items = raw if raw is not None else [(k.encode(), v.encode()) for k, v in response.headers.items()]
+    for key, value in items:
+        if key.lower() in {b"content-length", b"content-type"}:
+            continue
+        pairs.append((key.decode("latin-1"), value.decode("latin-1")))
+    return pairs
+
+
+async def _response_bytes(response: Response) -> bytes:
+    """BaseHTTPMiddleware streams the body, so response.body is often empty."""
+    body = getattr(response, "body", None)
+    if body:
+        return body
+    chunks = []
+    iterator = getattr(response, "body_iterator", None)
+    if iterator is None:
+        return b""
+    async for chunk in iterator:
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@app.middleware("http")
+async def redact_photos_for_non_admins(request: Request, call_next):
+    """Strip profile and punch photo fields from JSON unless the caller is a super admin."""
+    response = await call_next(request)
+    media = (response.media_type or response.headers.get("content-type") or "")
+    if "application/json" not in media:
+        return response
+    body = await _response_bytes(response)
+    role = await _viewer_role(request)
+    headers = _header_pairs(response)
+    if role == "admin" or not body:
+        rebuilt = Response(content=body, status_code=response.status_code, media_type=response.media_type, headers=dict(headers))
+        return rebuilt
+    try:
+        payload = json.loads(body)
+    except (TypeError, ValueError):
+        return Response(content=body, status_code=response.status_code, media_type=response.media_type, headers=dict(headers))
+    cleaned = photo_access.redact_stored_photos(payload, None)
+    if cleaned == payload:
+        return Response(content=body, status_code=response.status_code, media_type=response.media_type, headers=dict(headers))
+    return JSONResponse(content=cleaned, status_code=response.status_code, headers=dict(headers))
+
+
+async def _viewer_role(request: Request) -> Optional[str]:
+    try:
+        token = session_token_from_request(request)
+        if not token:
+            return None
+        session = await find_stored_session(token)
+        if not session:
+            return None
+        user = await db.users.find_one({"user_id": session.get("user_id")}, {"_id": 0, "role": 1})
+    except Exception:
+        return None
+    return (user or {}).get("role")
+
 
 @app.middleware("http")
 async def reject_disallowed_write_origins(request: Request, call_next):

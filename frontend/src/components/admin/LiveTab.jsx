@@ -99,7 +99,7 @@ export default function LiveTab() {
             <div className="divide-y divide-border">
               {liveEmployees.map(e => (
                 <div key={e.user_id} className="p-3 flex items-center gap-3 hover:bg-secondary/40 cursor-pointer" onClick={() => openEmp(e)} data-testid={`live-row-${e.user_id}`}>
-                  <AuthPhoto path={e.face_photo_path} className="w-9 h-9 rounded-full object-cover border border-border"
+                  <AuthPhoto path={e.face_photo_path} title={e.name} className="w-9 h-9 rounded-full object-cover border border-border"
                     fallback={e.picture
                       ? <img src={e.picture} className="w-9 h-9 rounded-full border border-border" alt=""/>
                       : <div className="w-9 h-9 rounded-full bg-secondary grid place-items-center text-xs font-medium">{e.name?.[0]}</div>}/>
@@ -155,7 +155,7 @@ export default function LiveTab() {
                     <div key={v.visit_id} className="py-2 flex gap-2" data-testid={`route-visit-${v.visit_id}`}>
                       {v.photo_path && (
                         <button type="button" onClick={() => setPhotoModal({ path: v.photo_path, label: t("live.visit"), record: { ...v, name: selectedEmp?.name }, kind: "visit" })}>
-                          <AuthPhoto path={v.photo_path} alt={v.place_name} className="w-10 h-10 object-cover border border-border" fallback={<div className="w-10 h-10 bg-secondary"/>}/>
+                          <AuthPhoto path={v.photo_path} alt={v.place_name} title={selectedEmp?.name} expandable={false} className="w-10 h-10 object-cover border border-border" fallback={<div className="w-10 h-10 bg-secondary"/>}/>
                         </button>
                       )}
                       <div className="min-w-0">

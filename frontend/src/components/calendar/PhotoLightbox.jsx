@@ -91,6 +91,7 @@ export default function PhotoLightbox({ shots, index = 0, onClose }) {
           {shot.path ? (
             <AuthPhoto
               path={shot.path}
+              expandable={false}
               alt={t("photo.selfieAlt", { label: shotLabel(shot, t) })}
               className="w-full max-h-[70dvh] object-contain"
               fallback={<div className="w-full aspect-[4/3] bg-white/10"/>}

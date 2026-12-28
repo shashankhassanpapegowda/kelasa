@@ -108,20 +108,25 @@ class TestAvatar:
         r = c(EMP).post(f"{BASE_URL}/api/profile/me/avatar", json={"image_b64": "!!!notb64"})
         assert r.status_code == 400
 
-    def test_upload_png_then_fetch_and_delete(self):
+    def test_upload_png_then_fetch_and_delete(self, snapshot):
         s = c(EMP)
         r = s.post(f"{BASE_URL}/api/profile/me/avatar", json={"image_b64": "data:image/png;base64," + PNG_1x1})
         assert r.status_code == 200, r.text
-        path = r.json()["avatar_path"]
-        assert "avatars/" + RAVI in path
+        assert "avatar_path" not in r.json()
         me = s.get(f"{BASE_URL}/api/auth/me").json()
         me_user = me.get("user", me)
-        assert me_user.get("avatar_path") == path
-        f = s.get(f"{BASE_URL}/api/files/{path}")
-        assert f.status_code == 200 and len(f.content) > 10
+        assert not me_user.get("avatar_path")
+        assert not s.get(f"{BASE_URL}/api/profile/me").json().get("avatar_path")
+        stored = snapshot.users.find_one({"user_id": RAVI}, {"avatar_path": 1})
+        path = stored.get("avatar_path")
+        assert path and "avatars/" + RAVI in path
+        assert s.get(f"{BASE_URL}/api/files/{path}").status_code == 403
+        assert c(SUB).get(f"{BASE_URL}/api/files/{path}").status_code == 403
+        admin_file = c(ADMIN).get(f"{BASE_URL}/api/files/{path}")
+        assert admin_file.status_code == 200 and len(admin_file.content) > 10
         d = s.delete(f"{BASE_URL}/api/profile/me/avatar")
         assert d.status_code == 200
-        assert s.get(f"{BASE_URL}/api/profile/me").json().get("avatar_path") is None
+        assert snapshot.users.find_one({"user_id": RAVI}, {"avatar_path": 1}).get("avatar_path") is None
 
 
 # ---- bank change ----

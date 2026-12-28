@@ -45,7 +45,7 @@ export function VisitList({ visits = [], onOpenPhoto }) {
         <div key={v.visit_id} className="p-3 flex gap-3" data-testid={`visit-${v.visit_id}`}>
           {v.photo_path ? (
             <button type="button" onClick={() => onOpenPhoto?.(v)} className="shrink-0" data-testid={`visit-photo-${v.visit_id}`}>
-              <AuthPhoto path={v.photo_path} alt={v.place_name} className="w-14 h-14 object-cover border border-border" fallback={<div className="w-14 h-14 bg-secondary border border-border"/>}/>
+              <AuthPhoto path={v.photo_path} alt={v.place_name} title={v.place_name} expandable={!onOpenPhoto} className="w-14 h-14 object-cover border border-border" fallback={<div className="w-14 h-14 bg-secondary border border-border"/>}/>
             </button>
           ) : (
             <div className="w-14 h-14 border border-dashed border-border grid place-items-center text-muted-foreground shrink-0"><MapPin size={16}/></div>

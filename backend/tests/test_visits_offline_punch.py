@@ -87,6 +87,7 @@ class TestVisits:
 
     def test_logs_visit_with_photo_and_lists_own_day(self):
         emp = _user("employee", "TEST Field Runner", site="TEST_Alpha_9983", field_staff=True)
+        admin = None
         try:
             assert _punch(emp["h"], "checkin").status_code == 200
             r = requests.post(f"{API}/visits", json={
@@ -99,7 +100,7 @@ class TestVisits:
             assert visit["purpose"] == "school_visit"
             assert visit["purpose_label"] == "School/College Visit"
             assert visit["note"] == "Collected attendance sheets"
-            assert visit["photo_path"].startswith("gtg-attendance/visit/")
+            assert "photo_path" not in visit
             assert visit["lat"] == GEO["lat"] and visit["visited_at"]
             listed = requests.get(f"{API}/visits/me", headers=emp["h"])
             assert listed.status_code == 200
@@ -108,16 +109,25 @@ class TestVisits:
             cal = requests.get(f"{API}/me/calendar", params={"month": month}, headers=emp["h"]).json()
             day = next(d for d in cal["days"] if d["date"] == visit["date"])
             assert day["visits"][0]["visit_id"] == visit["visit_id"]
-            photo = requests.get(f"{API}/files/{visit['photo_path']}", headers=emp["h"])
-            assert photo.status_code == 200 and photo.headers["content-type"].startswith("image/")
+            admin = _user("admin", "TEST Photo Admin")
+            listed_admin = requests.get(f"{API}/admin/visits", params={"date": visit["date"]}, headers=admin["h"])
+            assert listed_admin.status_code == 200, listed_admin.text
+            stored = next(row for row in listed_admin.json()["visits"] if row["visit_id"] == visit["visit_id"])
+            assert stored["photo_path"].startswith("gtg-attendance/visit/")
+            photo = requests.get(f"{API}/files/{stored['photo_path']}", headers=emp["h"])
+            assert photo.status_code == 403
+            opened = requests.get(f"{API}/files/{stored['photo_path']}", headers=admin["h"])
+            assert opened.status_code == 200 and opened.headers["content-type"].startswith("image/")
             stranger = _user("employee", "TEST Stranger", site="TEST_Beta_9983")
             try:
-                denied = requests.get(f"{API}/files/{visit['photo_path']}", headers=stranger["h"])
+                denied = requests.get(f"{API}/files/{stored['photo_path']}", headers=stranger["h"])
                 assert denied.status_code == 403
             finally:
                 _cleanup(stranger["uid"])
         finally:
             _cleanup(emp["uid"])
+            if admin:
+                _cleanup(admin["uid"])
 
     def test_branch_scope_for_admin_and_sub_admin(self):
         tag = uuid.uuid4().hex[:6]

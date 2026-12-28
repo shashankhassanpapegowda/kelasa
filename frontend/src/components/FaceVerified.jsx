@@ -28,7 +28,7 @@ export function PunchProof({ record, prefix, onOpen, className, testId }) {
   const proof = faceProof(record, prefix);
   if (proof.path) {
     const photo = (
-      <AuthPhoto path={proof.path} className={className} fallback={<div className={`${className} bg-secondary`}/>}/>
+      <AuthPhoto path={proof.path} title={record?.name} caption={prefix} expandable={!onOpen} className={className} fallback={<div className={`${className} bg-secondary`}/>}/>
     );
     if (!onOpen) return photo;
     return (

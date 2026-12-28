@@ -47,6 +47,7 @@ All times are Asia/Kolkata. Each job is a `POST` to the backend with `Authorizat
 | missed-checkout-digest | daily 08:00 | `/api/cron/missed-checkout-digest` |
 | morning-digest | Mon–Sat 10:00 | `/api/cron/morning-digest` |
 | selfie-purge | daily 03:00 | `/api/cron/selfie-purge` |
+| flagged-photo-purge | daily 03:15 | `/api/cron/flagged-photo-purge` |
 | chat-purge | daily 03:30 | `/api/cron/chat-purge` |
 
 Endpoints acknowledge with 2xx immediately and do the work in the background.

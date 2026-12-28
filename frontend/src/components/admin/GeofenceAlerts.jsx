@@ -5,6 +5,8 @@ import { fmtAgo } from "@/lib/format";
 import { geofenceAlertSignals, hideAcknowledged, pendingGeofenceAlerts } from "@/lib/geofenceAlerts.mjs";
 import { Siren, SpeakerHigh, SpeakerSlash, Check, MapTrifold } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import OooAckDialog from "@/components/OooAckDialog";
 
 const POLL_MS = 15000;
 
@@ -24,7 +26,10 @@ const beep = () => {
 
 export default function GeofenceAlerts({ onShowMap }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const [alerts, setAlerts] = useState([]);
+  const [pendingAck, setPendingAck] = useState(null);
+  const [acking, setAcking] = useState(false);
   const [muted, setMuted] = useState(() => localStorage.getItem("kelasa_alert_muted") === "1");
   const seen = useRef(null);
   const acked = useRef(new Set());
@@ -57,14 +62,18 @@ export default function GeofenceAlerts({ onShowMap }) {
   };
 
   const ack = async (a) => {
+    setAcking(true);
     acked.current.add(a.alert_id);
     setAlerts(list => hideAcknowledged(list, acked.current));
     try {
       await api.post(`/admin/geofence-alerts/${a.alert_id}/ack`);
+      setPendingAck(null);
     } catch (e) {
       acked.current.delete(a.alert_id);
       setAlerts(list => list.map(x => x.alert_id === a.alert_id ? { ...x, needs_attention: true } : x));
       toast.error(e?.response?.data?.detail || t("geo.ackFail"));
+    } finally {
+      setAcking(false);
     }
   };
 
@@ -102,13 +111,14 @@ export default function GeofenceAlerts({ onShowMap }) {
               <button onClick={onShowMap} className="text-[10px] label-overline inline-flex items-center gap-1 hover:text-primary" data-testid={`geofence-alert-map-${a.alert_id}`}>
                 <MapTrifold size={12} weight="bold"/> {t("geo.map")}
               </button>
-              <button onClick={() => ack(a)} className="text-[10px] label-overline inline-flex items-center gap-1 border border-border bg-card px-2 py-1 hover:border-foreground" data-testid={`geofence-alert-ack-${a.alert_id}`}>
+              <button onClick={() => setPendingAck(a)} className="text-[10px] label-overline inline-flex items-center gap-1 border border-border bg-card px-2 py-1 hover:border-foreground" data-testid={`geofence-alert-ack-${a.alert_id}`}>
                 <Check size={12} weight="bold"/> {t("geo.ack")}
               </button>
             </div>
           </div>
         ))}
       </div>
+      <OooAckDialog alert={pendingAck} role={user?.role} busy={acking} onClose={() => { if (!acking) setPendingAck(null); }} onConfirm={() => pendingAck && ack(pendingAck)}/>
     </div>
   );
 }

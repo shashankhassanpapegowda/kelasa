@@ -484,58 +484,27 @@ class TestPhotoAccess:
             assert anon.value.status_code == 401
             assert fetched == []
 
-            own_in = await _fetch(checkin, "tok_emp_a")
-            own_out = await _fetch(checkout, "tok_emp_a")
-            assert own_in.status_code == 200 and own_in.body == b"\xff\xd8\xff-selfie"
-            assert own_out.status_code == 200
-            assert own_in.media_type == "image/jpeg"
-            assert fetched == [checkin, checkout]
-
-            break_start = _photo("emp_a", "break_start")
-            break_end = _photo("emp_a", "break_end")
-            assert (await _fetch(break_start, "tok_emp_a")).status_code == 200
-            assert (await _fetch(break_end, "tok_sub_in")).status_code == 200
-            assert (await _fetch(break_start, "tok_sub_mgr")).status_code == 200
-            with pytest.raises(HTTPException) as other_break:
-                await _fetch(break_end, "tok_emp_b")
-            assert other_break.value.status_code == 403
-            with pytest.raises(HTTPException) as outside_break:
-                await _fetch(break_start, "tok_sub_out")
-            assert outside_break.value.status_code == 403
-
-            with pytest.raises(HTTPException) as other:
-                await _fetch(checkin, "tok_emp_b")
-            assert other.value.status_code == 403
-            with pytest.raises(HTTPException) as other_out:
-                await _fetch(checkout, "tok_emp_b")
-            assert other_out.value.status_code == 403
+            blocked = [
+                (checkin, "tok_emp_a"), (checkout, "tok_emp_a"), (enrolled, "tok_emp_a"),
+                (avatar, "tok_emp_a"), (checkin, "tok_sub_in"), (enrolled, "tok_sub_in"),
+                (avatar, "tok_sub_out"), (checkin, "tok_emp_b"),
+                (_photo("emp_a", "break_start"), "tok_emp_a"),
+                (_photo("emp_a", "break_end"), "tok_sub_in"),
+                (_photo("emp_a", "visit"), "tok_emp_a"),
+                (_photo("emp_a", "ooo"), "tok_sub_mgr"),
+                (_photo("emp_a", "flagged"), "tok_sub_in"),
+            ]
+            for path, token in blocked:
+                with pytest.raises(HTTPException) as denied:
+                    await _fetch(path, token)
+                assert denied.value.status_code == 403
+            assert fetched == []
 
             admin_resp = await _fetch(checkin, "tok_admin")
-            assert admin_resp.status_code == 200
-            assert (await _fetch(checkout, "tok_admin")).status_code == 200
-            assert (await _fetch(_photo("emp_b", "checkin"), "tok_admin")).status_code == 200
-
-            # Sub-admin keeps today's scope: in-team selfies and enrolment photos, not the rest.
-            assert (await _fetch(checkin, "tok_sub_in")).status_code == 200
-            assert (await _fetch(enrolled, "tok_sub_in")).status_code == 200
-            assert (await _fetch(checkin, "tok_sub_mgr")).status_code == 200
-            with pytest.raises(HTTPException) as outside:
-                await _fetch(checkin, "tok_sub_out")
-            assert outside.value.status_code == 403
-            with pytest.raises(HTTPException) as outside_face:
-                await _fetch(enrolled, "tok_sub_out")
-            assert outside_face.value.status_code == 403
-            with pytest.raises(HTTPException) as sales:
-                await _fetch(_photo("emp_b", "checkout"), "tok_sub_in")
-            assert sales.value.status_code == 403
-
-            # Avatars stay readable by any signed-in user, including someone outside the team.
-            assert (await _fetch(avatar, "tok_emp_b")).status_code == 200
-            assert (await _fetch(avatar, "tok_sub_out")).status_code == 200
-
-            with pytest.raises(HTTPException) as other_face:
-                await _fetch(enrolled, "tok_emp_b")
-            assert other_face.value.status_code == 403
+            assert admin_resp.status_code == 200 and admin_resp.body == b"\xff\xd8\xff-selfie"
+            assert admin_resp.media_type == "image/jpeg"
+            for path in (checkout, enrolled, avatar, _photo("emp_b", "checkin"), _photo("emp_a", "ooo"), _photo("emp_a", "flagged")):
+                assert (await _fetch(path, "tok_admin")).status_code == 200
 
             with pytest.raises(HTTPException) as missing:
                 await _fetch("other-app/checkin/emp_a/abc.jpg", "tok_admin")

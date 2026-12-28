@@ -209,7 +209,10 @@ class TestExistingPunchesAndQueries:
         rec = marked.json()["record"]
         assert rec["check_in"] == check_in
         assert rec["check_in_face_verified"] is True
-        assert rec["check_in_photo_path"] == "gtg-attendance/checkin/emp/keep.jpg"
+        # Sub-admins do not receive punch photo paths. The stored file stays.
+        assert "check_in_photo_path" not in rec
+        saved = asyncio.run(server.db.attendance.find_one({"record_id": "att_keep"}, {"_id": 0}))
+        assert saved["check_in_photo_path"] == "gtg-attendance/checkin/emp/keep.jpg"
         assert rec["check_in_device_id"] == "phone-emp-1"
         assert rec["check_out"]
         assert rec.get("check_in_proxy") is not True

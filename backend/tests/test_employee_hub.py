@@ -238,6 +238,7 @@ class TestEmployeeHub:
 
     def test_field_visit_requires_checkin_and_validates_photo(self):
         emp = _user("employee", "TEST Hub Visit", site="TEST_Hub")
+        admin = None
         stranger = _user("employee", "TEST Hub Stranger", site="TEST_Other")
         sub = _user("sub_admin", "TEST Hub Sub", site="TEST_Hub", managed_sites=["TEST_Hub"])
         other_branch = _user("employee", "TEST Hub Beta", site="TEST_Beta")
@@ -253,6 +254,7 @@ class TestEmployeeHub:
                 "image_b64": base64.b64encode(b"\xff\xd8\xff" + b"x" * (2 * 1024 * 1024 + 10)).decode(),
             }, headers=emp["h"])
             assert huge.status_code == 400
+            admin = _user("admin", "TEST Hub Admin")
             ok = requests.post(f"{API}/field-visits", json={
                 "note": "Whitefield client desk",
                 "image_b64": TINY_JPEG_B64,
@@ -260,8 +262,14 @@ class TestEmployeeHub:
             assert ok.status_code == 200, ok.text
             visit = ok.json()["visit"]
             assert visit["place_name"] == "Whitefield client desk"
-            assert visit["photo_path"].startswith("gtg-attendance/visit/")
+            assert "photo_path" not in visit
             assert visit["lat"] is None
+            admin_rows = requests.get(f"{API}/admin/field-visits", headers=admin["h"]).json()["visits"]
+            stored = next(row for row in admin_rows if row["visit_id"] == visit["visit_id"])
+            assert stored["photo_path"].startswith("gtg-attendance/visit/")
+            sub_rows = requests.get(f"{API}/admin/field-visits", headers=sub["h"]).json()["visits"]
+            sub_row = next(row for row in sub_rows if row["visit_id"] == visit["visit_id"])
+            assert "photo_path" not in sub_row
             png = requests.post(f"{API}/field-visits", json={
                 "note": "PNG site photo",
                 "image_b64": TINY_PNG_B64,
@@ -271,9 +279,11 @@ class TestEmployeeHub:
             mine = requests.get(f"{API}/field-visits/me", headers=emp["h"])
             assert mine.status_code == 200
             assert any(v["visit_id"] == visit["visit_id"] for v in mine.json()["visits"])
-            photo = requests.get(f"{API}/files/{visit['photo_path']}", headers=emp["h"])
-            assert photo.status_code == 200
-            stolen = requests.get(f"{API}/files/{visit['photo_path']}", headers=stranger["h"])
+            photo = requests.get(f"{API}/files/{stored['photo_path']}", headers=emp["h"])
+            assert photo.status_code == 403
+            assert requests.get(f"{API}/files/{stored['photo_path']}", headers=sub["h"]).status_code == 403
+            assert requests.get(f"{API}/files/{stored['photo_path']}", headers=admin["h"]).status_code == 200
+            stolen = requests.get(f"{API}/files/{stored['photo_path']}", headers=stranger["h"])
             assert stolen.status_code == 403
             traversal = requests.get(f"{API}/files/gtg-attendance/visit/{emp['uid']}/../secret.jpg", headers=emp["h"])
             assert traversal.status_code in (400, 403, 404)
@@ -291,6 +301,8 @@ class TestEmployeeHub:
             _cleanup(stranger["uid"])
             _cleanup(sub["uid"])
             _cleanup(other_branch["uid"])
+            if admin:
+                _cleanup(admin["uid"])
 
     def test_hub_requires_session_and_password_change(self):
         emp = _user("employee", "TEST Hub Auth", must_change_password=True)
