@@ -47,7 +47,9 @@ def sub():
 def emp(mongo_db):
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": EMP_EMAIL, "password": EMP_PW})
     assert r.status_code == 200, r.text
-    c = client(r.json()["session_token"])
+    token = r.cookies.get("session_token")
+    assert token
+    c = client(token)
     yield c
     # teardown: ensure checked out, field_staff false
     mongo_db.users.update_one({"user_id": EMP_ID}, {"$set": {"field_staff": False}})

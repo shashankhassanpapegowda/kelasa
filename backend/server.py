@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, Query, BackgroundTasks
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -9,6 +9,7 @@ import uuid
 import math
 import base64
 import binascii
+import hashlib
 import io
 import csv
 import httpx
@@ -58,7 +59,7 @@ from push_delivery import (
     PUSH_URL, delivery_for, log_snippet, preference_flags, preference_for_user_push,
     public_payload, push_exception_body, subscription_is_dead,
 )
-from csv_safe import csv_safe_row
+from csv_safe import csv_safe_cell, csv_safe_row
 from decimal import Decimal
 
 ROOT_DIR = Path(__file__).parent
@@ -754,6 +755,28 @@ PASSWORD_CHANGE_ALLOWED_PATHS = (
 )
 SESSION_COOKIE_NAME = "session_token"
 SESSION_MAX_AGE = 7 * 24 * 60 * 60
+DEFAULT_APP_ORIGIN = "https://kelasa.gtgroups.in"
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def hash_secret_token(token: str) -> str:
+    """SHA-256 hex digest used for stored session and password-reset tokens."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def allowed_cors_origins() -> list:
+    raw = os.environ.get("CORS_ORIGINS")
+    if raw is None or not str(raw).strip():
+        return [DEFAULT_APP_ORIGIN]
+    return [part.strip() for part in str(raw).split(",") if part.strip()]
+
+
+def origin_is_allowed(origin: str) -> bool:
+    allowed = allowed_cors_origins()
+    if "*" in allowed:
+        return True
+    normalized = (origin or "").rstrip("/")
+    return any(normalized == item.rstrip("/") for item in allowed)
 
 
 def parse_session_expiry(value) -> Optional[datetime]:
@@ -774,10 +797,8 @@ def parse_session_expiry(value) -> Optional[datetime]:
     return expires_at
 
 
-def session_token_from_request(request: Optional[Request], auth: Optional[str] = None) -> Optional[str]:
+def session_token_from_request(request: Optional[Request]) -> Optional[str]:
     token = request.cookies.get(SESSION_COOKIE_NAME) if request else None
-    if not token and auth:
-        token = auth
     if not token and request:
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
@@ -798,19 +819,42 @@ def clear_session_cookie(response: Response) -> None:
     )
 
 
-async def get_session_user(request: Request, auth: Optional[str] = None) -> dict:
-    """Validate cookie, Bearer, or ?auth= the same way on every endpoint."""
-    token = session_token_from_request(request, auth)
+async def find_stored_session(token: str) -> Optional[dict]:
+    """Look up a session by SHA-256 hash, then by a legacy plaintext token."""
+    hashed = hash_secret_token(token)
+    session = await db.user_sessions.find_one({"session_token": hashed}, {"_id": 0})
+    if session:
+        return session
+    session = await db.user_sessions.find_one({"session_token_hash": hashed}, {"_id": 0})
+    if session:
+        return session
+    return await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+
+
+async def delete_stored_session(token: str) -> None:
+    hashed = hash_secret_token(token)
+    result = await db.user_sessions.delete_one({"session_token": hashed})
+    if result.deleted_count:
+        return
+    result = await db.user_sessions.delete_one({"session_token_hash": hashed})
+    if result.deleted_count:
+        return
+    await db.user_sessions.delete_one({"session_token": token})
+
+
+async def get_session_user(request: Request) -> dict:
+    """Validate cookie or Bearer the same way on every endpoint."""
+    token = session_token_from_request(request)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    session = await find_stored_session(token)
     if not session:
         raise HTTPException(status_code=401, detail="Invalid session")
 
     expires_at = parse_session_expiry(session.get("expires_at_dt") or session.get("expires_at"))
     if expires_at is None or expires_at < now_utc():
-        await db.user_sessions.delete_one({"session_token": token})
+        await delete_stored_session(token)
         raise HTTPException(status_code=401, detail="Session expired")
 
     user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
@@ -936,7 +980,7 @@ async def get_me(user: dict = Depends(get_current_user)):
 async def logout(request: Request, response: Response):
     token = session_token_from_request(request)
     if token:
-        await db.user_sessions.delete_one({"session_token": token})
+        await delete_stored_session(token)
     clear_session_cookie(response)
     return {"ok": True}
 
@@ -1076,10 +1120,12 @@ def validate_password(password: str) -> str:
 
 async def issue_session(user_id: str, response: Response) -> str:
     token = pysecrets.token_urlsafe(32)
+    hashed = hash_secret_token(token)
     expires = now_utc() + timedelta(days=7)
     await db.user_sessions.insert_one({
         "user_id": user_id,
-        "session_token": token,
+        "session_token": hashed,
+        "session_token_hash": hashed,
         # Keep the ISO string so existing readers stay compatible. The BSON
         # date is what the TTL index uses; Mongo TTL ignores string fields.
         "expires_at": expires.isoformat(),
@@ -1133,10 +1179,10 @@ async def password_login(payload: PasswordLogin, request: Request, response: Res
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     await db.login_attempts.delete_many({"identifier": {"$in": [identifier, email]}})
-    token = await issue_session(user["user_id"], response)
+    await issue_session(user["user_id"], response)
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_login_at": now_utc().isoformat(), "pending_invite": False}})
     user_doc = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
-    return {"user": publish_user(user_doc), "session_token": token}
+    return {"user": publish_user(user_doc)}
 
 @api_router.post("/auth/change-password")
 async def change_password(payload: PasswordChange, request: Request, user: dict = Depends(get_current_user)):
@@ -1153,7 +1199,16 @@ async def change_password(payload: PasswordChange, request: Request, user: dict 
         "password_set_at": now_utc().isoformat(),
     }})
     current_token = session_token_from_request(request)
-    await db.user_sessions.delete_many({"user_id": user["user_id"], "session_token": {"$ne": current_token}})
+    keep = []
+    if current_token:
+        keep.extend([hash_secret_token(current_token), current_token])
+    query = {"user_id": user["user_id"]}
+    if keep:
+        query["$nor"] = [
+            {"session_token": {"$in": keep}},
+            {"session_token_hash": {"$in": keep}},
+        ]
+    await db.user_sessions.delete_many(query)
     return {"ok": True}
 
 @api_router.post("/auth/forgot-password")
@@ -1170,8 +1225,10 @@ async def forgot_password(payload: ForgotPassword, request: Request, background:
     if user:
         await db.password_reset_tokens.delete_many({"user_id": user["user_id"], "used": False})
         token = pysecrets.token_urlsafe(32)
+        hashed = hash_secret_token(token)
         await db.password_reset_tokens.insert_one({
-            "token": token,
+            "token": hashed,
+            "token_hash": hashed,
             "user_id": user["user_id"],
             "used": False,
             "created_at": now_utc(),
@@ -1201,7 +1258,12 @@ async def forgot_password(payload: ForgotPassword, request: Request, background:
 
 @api_router.post("/auth/reset-password")
 async def reset_password(payload: ResetPassword):
-    doc = await db.password_reset_tokens.find_one({"token": payload.token}, {"_id": 0})
+    hashed = hash_secret_token(payload.token)
+    doc = await db.password_reset_tokens.find_one({"token": hashed}, {"_id": 0})
+    if not doc:
+        doc = await db.password_reset_tokens.find_one({"token_hash": hashed}, {"_id": 0})
+    if not doc:
+        doc = await db.password_reset_tokens.find_one({"token": payload.token}, {"_id": 0})
     if not doc or doc.get("used"):
         raise HTTPException(status_code=400, detail="This reset link is no longer valid. Request a new one.")
     expires_at = doc["expires_at"]
@@ -1217,7 +1279,10 @@ async def reset_password(payload: ResetPassword):
         "must_change_password": False,
         "password_set_at": now_utc().isoformat(),
     }})
-    await db.password_reset_tokens.update_one({"token": payload.token}, {"$set": {"used": True}})
+    stored = doc.get("token") or hashed
+    await db.password_reset_tokens.update_one({"token": stored}, {"$set": {"used": True}})
+    if doc.get("token_hash"):
+        await db.password_reset_tokens.update_one({"token_hash": doc["token_hash"]}, {"$set": {"used": True}})
     await db.user_sessions.delete_many({"user_id": doc["user_id"]})
     return {"ok": True}
 
@@ -1301,8 +1366,8 @@ async def ensure_indexes():
 
 # ---------- File Serving ----------
 @api_router.get("/files/{path:path}")
-async def download_file(path: str, request: Request, auth: Optional[str] = Query(None)):
-    viewer = await get_session_user(request, auth)
+async def download_file(path: str, request: Request):
+    viewer = await get_session_user(request)
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != APP_NAME:
         raise HTTPException(status_code=404, detail="File not found")
@@ -3176,9 +3241,9 @@ async def admin_set_password(user_id: str, payload: SetEmployeePassword, user: d
 
 @api_router.delete("/admin/employees/{user_id}")
 async def admin_delete_employee(user_id: str, user: dict = Depends(require_manager)):
-    await ensure_in_scope(user, user_id)
     if user_id == user["user_id"]:
         raise HTTPException(status_code=400, detail="You cannot remove your own account")
+    await ensure_manages_other(user, user_id)
     emp = await db.users.find_one({"user_id": user_id}, {"_id": 0, "name": 1, "role": 1})
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
@@ -4180,12 +4245,11 @@ async def admin_reports_csv(
     request: Request,
     from_date: str = Query(..., alias="from"),
     to_date: str = Query(..., alias="to"),
-    auth: Optional[str] = Query(None),
     branch: Optional[str] = None,
     department: Optional[str] = None,
     employee: Optional[str] = None,
 ):
-    u = await manager_from_request(request, auth)
+    u = await manager_from_request(request)
 
     rows = filter_report_rows(await build_report(from_date, to_date, await scoped_user_ids(u)), branch, department, employee)
     data = []
@@ -4343,9 +4407,8 @@ async def admin_alert_history_csv(
     request: Request,
     from_date: str = Query(..., alias="from"),
     to_date: str = Query(..., alias="to"),
-    auth: Optional[str] = Query(None),
 ):
-    u = await manager_from_request(request, auth)
+    u = await manager_from_request(request)
     data = await alert_history(u, from_date, to_date)
     tz = u.get("timezone") or DEFAULT_TZ
     fmt = lambda iso: to_local(iso, tz).strftime("%H:%M") if iso else ""  # noqa: E731
@@ -4558,14 +4621,14 @@ async def admin_branch_report(
     )
     return {"from": from_date, "to": to_date, "punches": log, "zone_alerts": alerts}
 
-async def manager_from_request(request: Request, auth: Optional[str]) -> dict:
-    u = await user_from_request(request, auth)
+async def manager_from_request(request: Request) -> dict:
+    u = await user_from_request(request)
     if u.get("role") not in ("admin", "sub_admin"):
         raise HTTPException(status_code=403, detail="Admin only")
     return u
 
-async def user_from_request(request: Request, auth: Optional[str]) -> dict:
-    return await get_session_user(request, auth)
+async def user_from_request(request: Request) -> dict:
+    return await get_session_user(request)
 
 def csv_response(header: List[str], rows: List[list], filename: str) -> StreamingResponse:
     buf = io.StringIO()
@@ -4582,9 +4645,8 @@ async def admin_punches_csv(
     request: Request,
     from_date: str = Query(..., alias="from"),
     to_date: str = Query(..., alias="to"),
-    auth: Optional[str] = Query(None),
 ):
-    u = await manager_from_request(request, auth)
+    u = await manager_from_request(request)
     log = await build_punch_log(from_date, to_date, await scoped_user_ids(u))
     rows = [[
         p["date"], p["name"], p["email"], p["home_branch"] or "", p["department"] or "",
@@ -4699,6 +4761,25 @@ async def load_profile(user_id: str) -> dict:
     merged["directory_show_phone"] = merged.get("directory_show_phone") is True
     merged["directory_show_email"] = merged.get("directory_show_email") is True
     return publish_user(merged)
+
+
+def mask_bank_account_number(number: Optional[str]) -> str:
+    return employee_hub.mask_bank_account(number)
+
+
+def mask_profile_bank_for_sub_admin(profile: dict) -> dict:
+    """Sub-admins see only the last four digits of bank account numbers."""
+    masked = dict(profile)
+    bank = masked.get("bank")
+    if isinstance(bank, dict) and bank.get("account_number"):
+        masked["bank"] = {**bank, "account_number": mask_bank_account_number(bank.get("account_number"))}
+    pending = masked.get("pending_bank")
+    if isinstance(pending, dict) and pending.get("account_number"):
+        masked["pending_bank"] = {**pending, "account_number": mask_bank_account_number(pending.get("account_number"))}
+    last = masked.get("last_bank_decision")
+    if isinstance(last, dict) and last.get("account_number"):
+        masked["last_bank_decision"] = {**last, "account_number": mask_bank_account_number(last.get("account_number"))}
+    return masked
 
 async def ensure_can_view_sensitive(actor: dict, target_id: str):
     if actor.get("role") == "admin":
@@ -4835,7 +4916,10 @@ async def admin_employee_profile(user_id: str, user: dict = Depends(require_mana
     await ensure_can_view_sensitive(user, user_id)
     if not await db.users.find_one({"user_id": user_id}, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Employee not found")
-    return await load_profile(user_id)
+    profile = await load_profile(user_id)
+    if user.get("role") != "admin":
+        return mask_profile_bank_for_sub_admin(profile)
+    return profile
 
 @api_router.put("/admin/employees/{user_id}/profile")
 async def admin_update_employee_profile(user_id: str, payload: ProfileUpdate, user: dict = Depends(require_manager)):
@@ -4848,7 +4932,10 @@ async def admin_update_employee_profile(user_id: str, payload: ProfileUpdate, us
     await log_activity(user, "profile_updated", emp.get("name", user_id), ", ".join(updates),
                        entity_type="user", entity_id=user_id, target_user_id=user_id,
                        changes={k: {"after": v} for k, v in updates.items()})
-    return await load_profile(user_id)
+    profile = await load_profile(user_id)
+    if user.get("role") != "admin":
+        return mask_profile_bank_for_sub_admin(profile)
+    return profile
 
 @api_router.get("/admin/bank-requests")
 async def admin_bank_requests(user: dict = Depends(require_admin)):
@@ -6272,8 +6359,8 @@ async def late_today(user: dict = Depends(get_current_user)):
     return {"date": day, "people": public, "branches": branches}
 
 @api_router.get("/me/calendar.csv")
-async def my_calendar_csv(request: Request, month: str = Query(..., pattern=r"^\d{4}-\d{2}$"), auth: Optional[str] = Query(None)):
-    user = await user_from_request(request, auth)
+async def my_calendar_csv(request: Request, month: str = Query(..., pattern=r"^\d{4}-\d{2}$")):
+    user = await user_from_request(request)
     cal = await build_calendar(user, month)
     tz = ZoneInfo(user.get("timezone") or DEFAULT_TZ)
     fmt = lambda iso: parse_iso(iso).astimezone(tz).strftime("%H:%M") if iso else ""
@@ -6661,7 +6748,9 @@ async def apply_regularization(reg: dict, emp: dict, approver: dict):
             "auto_closed": False, "over_cap": False, "late_by_minutes": 0}})
 
 @api_router.post("/admin/regularizations/{request_id}/decide")
-async def decide_regularization(request_id: str, payload: RegularizationDecision, user: dict = Depends(require_manager)):
+async def decide_regularization(request_id: str, payload: RegularizationDecision, user: dict = Depends(require_admin)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
     reg = await db.regularizations.find_one({"request_id": request_id}, {"_id": 0})
     if not reg:
         raise HTTPException(status_code=404, detail="Not found")
@@ -6735,8 +6824,8 @@ def _hm(m: int) -> str:
 
 @api_router.get("/admin/reports/payroll-summary")
 async def payroll_summary(request: Request, month: str = Query(..., pattern=r"^\d{4}-\d{2}$"),
-                          format: Literal["xlsx", "csv"] = "xlsx", auth: Optional[str] = Query(None)):
-    u = await manager_from_request(request, auth)
+                          format: Literal["xlsx", "csv"] = "xlsx"):
+    u = await manager_from_request(request)
     y, m = map(int, month.split("-"))
     if not 1 <= m <= 12:
         raise HTTPException(status_code=400, detail="Invalid month")
@@ -6763,7 +6852,7 @@ async def payroll_summary(request: Request, month: str = Query(..., pattern=r"^\
     for c in ws[1]:
         c.font = Font(bold=True)
     for row in data:
-        ws.append(row)
+        ws.append([csv_safe_cell(cell) for cell in row])
     for i, h in enumerate(header, 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = max(12, len(h) + 2)
     ws.freeze_panes = "B2"
@@ -6775,8 +6864,10 @@ async def payroll_summary(request: Request, month: str = Query(..., pattern=r"^\
 
 # ---------- Payroll details export ----------
 @api_router.get("/admin/reports/payroll-details.csv")
-async def payroll_details_csv(request: Request, auth: Optional[str] = Query(None)):
-    u = await manager_from_request(request, auth)
+async def payroll_details_csv(request: Request):
+    u = await user_from_request(request)
+    if u.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
     ids = await scoped_user_ids(u)
     users = await db.users.find(
         user_filter(ids),
@@ -6840,6 +6931,20 @@ app.include_router(payroll_router)
 from admin_tools import router as admin_tools_router, configure_admin_tools, ensure_admin_tool_indexes
 configure_admin_tools(get_current_user=get_current_user, database=db, log_activity=log_activity)
 app.include_router(admin_tools_router)
+
+@app.middleware("http")
+async def reject_disallowed_write_origins(request: Request, call_next):
+    """CSRF guard: cookie-authenticated writes must come from an allowed Origin.
+
+    Requests without an Origin header (pytest, cron, server-to-server) are left
+    alone. Safe methods are not checked.
+    """
+    if request.method in WRITE_METHODS:
+        origin = request.headers.get("origin")
+        if origin and not origin_is_allowed(origin):
+            return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,

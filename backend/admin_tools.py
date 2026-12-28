@@ -498,6 +498,8 @@ async def decide_approval(kind: str, item_id: str, payload: ApprovalDecision, us
     if kind == "leave":
         await server.admin_decide_leave(item_id, server.LeaveDecision(status=payload.decision, note=note), user)
     elif kind == "correction":
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin access required")
         await server.decide_regularization(
             item_id, server.RegularizationDecision(decision=payload.decision, note=note), user
         )

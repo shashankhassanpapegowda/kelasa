@@ -50,7 +50,9 @@ def wait_gone(ep, timeout=15):
 def emp():
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": "emp1.test@gtgroups.local", "password": "RaviReset@26"})
     assert r.status_code == 200
-    return {"Authorization": f"Bearer {r.json()['session_token']}"}
+    token = r.cookies.get("session_token")
+    assert token
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture(scope="module", autouse=True)

@@ -75,22 +75,26 @@ export default function ApprovalsTab({ onChange }) {
               </div>
               <div className="text-sm mt-1">{approvalSummary(item, t)}</div>
               {item.detail && <div className="text-xs text-muted-foreground mt-1">{item.detail}</div>}
-              <input value={notes[item.id] || ""} onChange={e => setNotes(prev => ({ ...prev, [item.id]: e.target.value }))}
-                placeholder={t("approvals.note")} data-testid={`approval-note-${item.id}`}
-                className="mt-2 w-full max-w-md bg-background border border-border px-2 py-1.5 text-sm"/>
+              {(item.kind !== "correction" || isAdmin) && (
+                <input value={notes[item.id] || ""} onChange={e => setNotes(prev => ({ ...prev, [item.id]: e.target.value }))}
+                  placeholder={t("approvals.note")} data-testid={`approval-note-${item.id}`}
+                  className="mt-2 w-full max-w-md bg-background border border-border px-2 py-1.5 text-sm"/>
+              )}
             </div>
-            <div className="flex gap-2">
-              <button type="button" disabled={busy === item.id} onClick={() => decide(item, "approved")}
-                data-testid={`approval-approve-${item.id}`}
-                className="bg-ok text-white px-3 py-1.5 text-xs inline-flex items-center gap-1">
-                <Check size={12} weight="bold"/> {t("approvals.approve")}
-              </button>
-              <button type="button" disabled={busy === item.id} onClick={() => decide(item, "rejected")}
-                data-testid={`approval-reject-${item.id}`}
-                className="border border-border px-3 py-1.5 text-xs inline-flex items-center gap-1">
-                <X size={12} weight="bold"/> {t("approvals.reject")}
-              </button>
-            </div>
+            {(item.kind !== "correction" || isAdmin) && (
+              <div className="flex gap-2">
+                <button type="button" disabled={busy === item.id} onClick={() => decide(item, "approved")}
+                  data-testid={`approval-approve-${item.id}`}
+                  className="bg-ok text-white px-3 py-1.5 text-xs inline-flex items-center gap-1">
+                  <Check size={12} weight="bold"/> {t("approvals.approve")}
+                </button>
+                <button type="button" disabled={busy === item.id} onClick={() => decide(item, "rejected")}
+                  data-testid={`approval-reject-${item.id}`}
+                  className="border border-border px-3 py-1.5 text-xs inline-flex items-center gap-1">
+                  <X size={12} weight="bold"/> {t("approvals.reject")}
+                </button>
+              </div>
+            )}
           </div>
         ))}
         {loading && <div className="p-8 text-sm text-muted-foreground text-center">{t("common.loading")}</div>}

@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ClockCounterClockwise, Check, X } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
 
 const STATUS_CLS = {
   pending: "bg-[#FFC107]/20 text-[#8A6200]", approved: "bg-ok/15 text-[#00A152]",
@@ -18,6 +19,8 @@ const statusLabel = (t, status) => {
 
 export default function CorrectionsTab({ currentUserId, onChange }) {
   const { t, locale } = useI18n();
+  const { user } = useAuth();
+  const canDecide = user?.role === "admin";
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
   const [notes, setNotes] = useState({});
@@ -69,7 +72,7 @@ export default function CorrectionsTab({ currentUserId, onChange }) {
             <p className="text-sm bg-secondary/60 px-3 py-2">“{r.reason}”</p>
             {r.status === "pending" && r.user_id === currentUserId ? (
               <p className="text-xs text-muted-foreground">{t("corr.own")}</p>
-            ) : r.status === "pending" ? (
+            ) : r.status === "pending" && canDecide ? (
               <div className="flex gap-2 flex-wrap">
                 <input value={notes[r.request_id] || ""} onChange={e => setNotes({ ...notes, [r.request_id]: e.target.value })}
                   placeholder={t("corr.notePh")} data-testid={`correction-note-${r.request_id}`}
@@ -79,6 +82,8 @@ export default function CorrectionsTab({ currentUserId, onChange }) {
                 <button onClick={() => decide(r, "rejected")} disabled={busy === r.request_id} data-testid={`correction-reject-${r.request_id}`}
                   className="px-3 py-2 text-sm border border-danger text-danger inline-flex items-center gap-1.5 disabled:opacity-50"><X size={14} weight="bold"/> {t("approvals.reject")}</button>
               </div>
+            ) : r.status === "pending" ? (
+              <p className="text-xs text-muted-foreground">{t("corr.adminOnly")}</p>
             ) : (
               (r.manager_note || r.decided_by_name) && (
                 <div className="text-xs text-muted-foreground">{r.decided_by_name && t("day.decidedBy", { name: r.decided_by_name })}{r.decided_at && ` · ${new Date(r.decided_at).toLocaleString(locale)}`}{r.manager_note && ` — “${r.manager_note}”`}</div>

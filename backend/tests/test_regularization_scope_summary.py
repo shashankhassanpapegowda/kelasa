@@ -1,4 +1,4 @@
-"""Sub-admins can approve in-scope corrections, and the day then counts in the month summary."""
+"""Only an admin can approve corrections, and the day then counts in the month summary."""
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -105,7 +105,9 @@ def test_subadmin_approval_updates_attendance_and_month_summary(api):
     own_id = own.json()["request"]["request_id"]
     assert api.post(f"/api/admin/regularizations/{own_id}/decide", headers=_headers("tok_sub"), json={"decision": "approved"}).status_code == 403
 
-    approved = api.post(f"/api/admin/regularizations/{rid}/decide", headers=_headers("tok_sub"), json={"decision": "approved", "note": "Seen on the gate log"})
+    denied = api.post(f"/api/admin/regularizations/{rid}/decide", headers=_headers("tok_sub"), json={"decision": "approved", "note": "Seen on the gate log"})
+    assert denied.status_code == 403, denied.text
+    approved = api.post(f"/api/admin/regularizations/{rid}/decide", headers=_headers("tok_admin"), json={"decision": "approved", "note": "Seen on the gate log"})
     assert approved.status_code == 200, approved.text
     assert api.post(f"/api/admin/regularizations/{rid}/decide", headers=_headers("tok_admin"), json={"decision": "approved"}).status_code == 400
 
@@ -114,9 +116,9 @@ def test_subadmin_approval_updates_attendance_and_month_summary(api):
     rec = asyncio.run(server.db.attendance.find_one({"user_id": "emp", "date": day}))
     reg = asyncio.run(server.db.regularizations.find_one({"request_id": rid}))
     assert rec["regularized"] is True
-    assert rec["regularized_by"] == "sub"
+    assert rec["regularized_by"] == "admin"
     assert rec["regularized_at"]
-    assert reg["decided_by"] == "sub" and reg["decided_at"] and reg["status"] == "approved"
+    assert reg["decided_by"] == "admin" and reg["decided_at"] and reg["status"] == "approved"
 
     after = api.get("/api/me/month-summary", params={"month": month}, headers=_headers("tok_emp")).json()
     assert after["present"] == prior["present"] + 1

@@ -8,8 +8,12 @@ terminates, or records media.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import logging
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -70,7 +74,7 @@ def configure(deps: dict):
 
     @router.get("/calls/ice-config")
     async def ice_config(user: dict = user_dep):
-        return ice_servers()
+        return ice_servers(user.get("user_id") or "")
 
     @router.get("/calls/history")
     async def call_history(user: dict = user_dep):
@@ -96,18 +100,39 @@ def reset_state():
     _disconnect_tasks.clear()
 
 
-def ice_servers() -> dict:
+def turn_credential_ttl() -> int:
+    try:
+        return int(os.environ.get("TURN_CREDENTIAL_TTL", "3600"))
+    except (TypeError, ValueError):
+        return 3600
+
+
+def ephemeral_turn_credentials(user_id: str, secret: str) -> tuple[str, str]:
+    ttl = turn_credential_ttl()
+    username = f"{int(time.time()) + ttl}:{user_id}"
+    digest = hmac.new(secret.encode(), username.encode(), hashlib.sha1).digest()
+    credential = base64.b64encode(digest).decode()
+    return username, credential
+
+
+def ice_servers(user_id: str = "") -> dict:
     servers = [{"urls": DEFAULT_STUN}]
     raw = (os.environ.get("TURN_URLS") or "").strip()
     urls = [part.strip() for part in raw.split(",") if part.strip()]
     if urls:
         entry: dict = {"urls": urls if len(urls) > 1 else urls[0]}
-        username = (os.environ.get("TURN_USERNAME") or "").strip()
-        credential = (os.environ.get("TURN_CREDENTIAL") or "").strip()
-        if username:
+        secret = (os.environ.get("TURN_AUTH_SECRET") or "").strip()
+        if secret:
+            username, credential = ephemeral_turn_credentials(user_id, secret)
             entry["username"] = username
-        if credential:
             entry["credential"] = credential
+        else:
+            username = (os.environ.get("TURN_USERNAME") or "").strip()
+            credential = (os.environ.get("TURN_CREDENTIAL") or "").strip()
+            if username:
+                entry["username"] = username
+            if credential:
+                entry["credential"] = credential
         servers.append(entry)
     return {"iceServers": servers}
 
@@ -165,8 +190,22 @@ async def authenticate_socket(websocket: WebSocket) -> dict:
     return await D["get_session_user"](request)
 
 
+def websocket_origin_allowed(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if not origin:
+        return True
+    if D.get("origin_is_allowed"):
+        return bool(D["origin_is_allowed"](origin))
+    import server
+    return server.origin_is_allowed(origin)
+
+
 async def signaling_socket(websocket: WebSocket):
     await websocket.accept()
+    if not websocket_origin_allowed(websocket):
+        await _safe_send(websocket, {"type": "error", "code": "forbidden", "detail": "Origin not allowed"})
+        await _safe_close(websocket, 1008)
+        return
     user = None
     try:
         user = await authenticate_socket(websocket)

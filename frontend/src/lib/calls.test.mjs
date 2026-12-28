@@ -82,8 +82,8 @@ test("call copy exists in English and Kannada", () => {
     const matches = i18n.split(`"${key}":`).length - 1;
     assert.equal(matches, 2, key);
   }
-  assert.match(i18n, /"call.e2ee": "End-to-end encrypted"/);
-  assert.match(i18n, /"call.e2ee": "ಎಂಡ್-ಟು-ಎಂಡ್ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ"/);
+  assert.match(i18n, /"call.e2ee": "Encrypted \(DTLS-SRTP\)"/);
+  assert.match(i18n, /"call.e2ee": "ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ \(DTLS-SRTP\)"/);
   assert.match(i18n, /"call.videoHd": "HD \/ 720p · ~1.5 Mbps"/);
   assert.match(i18n, /"call.audioLow": "ಕಡಿಮೆ \/ ಡೇಟಾ ಉಳಿತಾಯ · ~24 kbps"/);
   assert.match(i18n, /"call.switchCamera": "Switch camera"/);

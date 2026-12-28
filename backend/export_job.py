@@ -19,6 +19,22 @@ EXPORT_DIR = os.path.join(tempfile.gettempdir(), "kelasa-exports")
 KEEP_SECONDS = 3600
 BATCH = 1000
 JSON_OPTS = json_util.CANONICAL_JSON_OPTIONS  # relaxed=False: exact type round-trip with mongoimport
+REDACT_FIELDS = {
+    "users": ("password_hash",),
+    "removed_users": ("password_hash",),
+    "user_sessions": ("session_token", "session_token_hash"),
+    "password_reset_tokens": ("token", "token_hash"),
+}
+
+
+def redact_export_doc(collection: str, doc: dict) -> dict:
+    fields = REDACT_FIELDS.get(collection)
+    if not fields or not isinstance(doc, dict):
+        return doc
+    cleaned = dict(doc)
+    for field in fields:
+        cleaned.pop(field, None)
+    return cleaned
 
 _jobs: dict = {}
 _lock = threading.Lock()
@@ -88,8 +104,9 @@ def _run(job: dict, mongo_url: str, db_name: str, prefix: str, fetch: Callable[[
                 n = 0
                 with zf.open(f"db/{name}.json", "w", force_zip64=True) as fh:
                     for doc in db[name].find({}, no_cursor_timeout=True).batch_size(BATCH):
-                        fh.write(json_util.dumps(doc, json_options=JSON_OPTS).encode("utf-8") + b"\n")
-                        _collect_paths(doc, prefix, paths)
+                        safe = redact_export_doc(name, doc)
+                        fh.write(json_util.dumps(safe, json_options=JSON_OPTS).encode("utf-8") + b"\n")
+                        _collect_paths(safe, prefix, paths)
                         n += 1
                 counts[name] = n
                 indexes[name] = db[name].index_information()

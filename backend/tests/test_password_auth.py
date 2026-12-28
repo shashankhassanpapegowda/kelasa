@@ -1,4 +1,5 @@
 # Password auth (iteration 7): login, lockout, change/forgot/reset, admin set password, security
+import hashlib
 import os
 import uuid
 import pytest
@@ -61,7 +62,10 @@ class TestLogin:
         assert no_hash(d)
         sc = r.headers.get("set-cookie", "").lower()
         assert "session_token=" in sc and "httponly" in sc and "secure" in sc and "samesite=lax" in sc
-        me = requests.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {d['session_token']}"})
+        assert "session_token" not in d
+        token = r.cookies.get("session_token")
+        assert token
+        me = requests.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {token}"})
         assert me.status_code == 200 and me.json()["email"] == RAVI_EMAIL and no_hash(me.json())
 
     def test_login_case_insensitive_email(self):
@@ -103,7 +107,7 @@ class TestAdminSetPassword:
         r = login(temp_emp["email"], "TempPass@123")
         assert r.status_code == 200
         assert r.json()["user"]["must_change_password"] is True
-        h = {"Authorization": f"Bearer {r.json()['session_token']}"}
+        h = {"Authorization": f"Bearer {r.cookies.get('session_token')}"}
         # directory shows has_password + must_change
         emps = requests.get(f"{API}/admin/employees", headers=ADMIN).json()
         assert no_hash(emps)
@@ -123,7 +127,7 @@ class TestAdminSetPassword:
 
     def test_admin_reset_kills_sessions_and_logs(self, temp_emp):
         r = login(temp_emp["email"], "TempPass@123")
-        h = {"Authorization": f"Bearer {r.json()['session_token']}"}
+        h = {"Authorization": f"Bearer {r.cookies.get('session_token')}"}
         requests.post(f"{API}/auth/change-password", headers=h, json={"current_password": "TempPass@123", "new_password": "NewPass@123"})
         s = requests.patch(f"{API}/admin/employees/{temp_emp['user_id']}/password", headers=ADMIN, json={"password": "Reset@1234"})
         assert s.status_code == 200
@@ -167,14 +171,28 @@ class TestForgotReset:
         t = toks[0]
         exp = t["expires_at"].replace(tzinfo=timezone.utc) - t["created_at"].replace(tzinfo=timezone.utc)
         assert timedelta(minutes=59) < exp <= timedelta(hours=1, seconds=5)
-        sess = login(temp_emp["email"], "TempPass@123").json()["session_token"]
-        assert requests.post(f"{API}/auth/reset-password", json={"token": t["token"], "new_password": "short"}).status_code == 400
-        ok = requests.post(f"{API}/auth/reset-password", json={"token": t["token"], "new_password": "Reset@9876"})
+        login_r = login(temp_emp["email"], "TempPass@123")
+        sess = login_r.cookies.get("session_token")
+        stored = t.get("token") or ""
+        assert stored and stored != sess
+        assert len(stored) == 64
+        # The raw token is only in the email. Drive the reset with a known hashed token.
+        raw = "TEST_reset_raw_token_value_01"
+        db.password_reset_tokens.delete_many({"user_id": temp_emp["user_id"]})
+        db.password_reset_tokens.insert_one({
+            "token": hashlib.sha256(raw.encode()).hexdigest(),
+            "token_hash": hashlib.sha256(raw.encode()).hexdigest(),
+            "user_id": temp_emp["user_id"], "used": False,
+            "created_at": datetime.now(timezone.utc),
+            "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
+        })
+        assert requests.post(f"{API}/auth/reset-password", json={"token": raw, "new_password": "short"}).status_code == 400
+        ok = requests.post(f"{API}/auth/reset-password", json={"token": raw, "new_password": "Reset@9876"})
         assert ok.status_code == 200
         assert requests.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {sess}"}).status_code == 401
         l = login(temp_emp["email"], "Reset@9876")
         assert l.status_code == 200 and l.json()["user"]["must_change_password"] is False
-        again = requests.post(f"{API}/auth/reset-password", json={"token": t["token"], "new_password": "Reset@5555"})
+        again = requests.post(f"{API}/auth/reset-password", json={"token": raw, "new_password": "Reset@5555"})
         assert again.status_code == 400
 
     def test_reset_unknown_and_expired(self, temp_emp):
