@@ -42,7 +42,9 @@ def sub():
 def emp(mongo_db):
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": EMP_EMAIL, "password": EMP_PW})
     assert r.status_code == 200, r.text
-    c = client(r.json()["session_token"])
+    token = r.cookies.get("session_token")
+    assert token
+    c = client(token)
     yield c
     mongo_db.users.update_one({"user_id": EMP_ID}, {"$set": {"field_staff": False}})
     mongo_db.sites.update_one({"unit_id": GEO_SITE}, {"$set": {"radius_m": 200}})
@@ -249,11 +251,11 @@ class TestBranchReport:
                            "Punch In", "Punch In Branch", "Punch Out", "Punch Out Branch", "Net Work (min)", "Late (min)"]
         assert any(row[1] == "Ravi Kumar" and row[7] == "GeoTest HQ" for row in rows[1:])
         r2 = requests.get(f"{BASE_URL}/api/admin/reports/punches.csv", params={"from": d, "to": d, "auth": ADMIN})
-        assert r2.status_code == 200 and r2.text.startswith("Date,")
+        assert r2.status_code == 401
         assert requests.get(f"{BASE_URL}/api/admin/reports/punches.csv", params={"from": d, "to": d}).status_code == 401
         emp_tok = "test_session_emp_001"
         assert requests.get(f"{BASE_URL}/api/admin/reports/punches.csv",
-                            params={"from": d, "to": d, "auth": emp_tok}).status_code in (401, 403)
+                            params={"from": d, "to": d, "auth": emp_tok}).status_code == 401
 
     # reports.csv new columns + punch_branches on /admin/reports
     def test_reports_csv_cols(self, admin, mongo_db):

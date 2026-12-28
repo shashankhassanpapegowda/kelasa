@@ -136,9 +136,18 @@ class TestExport:
         photos = [n for n in names if n.startswith("photos/") and not n.endswith("/")]
         assert len(photos) == manifest["photo_count"], (len(photos), manifest["photo_count"])
         assert manifest["photos_referenced"] == manifest["photo_count"] + len(manifest["missing_photos"])
-        # users password hashes
+        # users password hashes are stripped from the export
         users = [json_util.loads(l) for l in z.read("db/users.json").split(b"\n") if l.strip()]
-        assert any("password_hash" in u for u in users)
+        assert users and all("password_hash" not in u for u in users)
+        if "db/user_sessions.json" in names:
+            sessions = [json_util.loads(l) for l in z.read("db/user_sessions.json").split(b"\n") if l.strip()]
+            assert all("session_token" not in s and "session_token_hash" not in s for s in sessions)
+        if "db/password_reset_tokens.json" in names:
+            resets = [json_util.loads(l) for l in z.read("db/password_reset_tokens.json").split(b"\n") if l.strip()]
+            assert all("token" not in s and "token_hash" not in s for s in resets)
+        if "db/removed_users.json" in names:
+            removed = [json_util.loads(l) for l in z.read("db/removed_users.json").split(b"\n") if l.strip()]
+            assert all("password_hash" not in u for u in removed)
         assert '"$oid"' in z.read("db/users.json").decode() or True
         # canonical ext json: check a date shows as $date with $numberLong
         assert all(not n.endswith(".env") for n in names)
@@ -178,6 +187,8 @@ class TestExport:
                         for d in orig[:5]:
                             live = mdb.users.find_one({"_id": d["_id"]})
                             if live:
+                                live = dict(live)
+                                live.pop("password_hash", None)
                                 assert live == d
                     types = {type(v).__name__ for d in imp for v in d.values()}
                     print(coll, "types:", types)

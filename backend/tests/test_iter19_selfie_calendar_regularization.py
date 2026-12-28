@@ -156,11 +156,12 @@ class TestRegularization:
         assert any(i["request_id"] == rid and i["name"] == "TEST_Iter19 Emp" for i in items)
         assert all(DB.users.find_one({"user_id": i["user_id"]}).get("department") != "Administration" or i["user_id"] == "user_testsub01"
                    for i in requests.get(f"{API}/admin/regularizations", params={"status": "all"}, headers=SUB).json()["items"])
-        # A sub-admin who covers this employee can approve. A rejection still needs a note.
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected"}, headers=SUB).status_code == 400
-        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected", "note": "  "}, headers=SUB).status_code == 400
+        # Only an admin can approve. A rejection still needs a note.
+        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved", "note": "ok"}, headers=SUB).status_code == 403
+        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected"}, headers=ADMIN).status_code == 400
+        assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "rejected", "note": "  "}, headers=ADMIN).status_code == 400
         old = DB.attendance.find_one({"user_id": tmp_user["uid"], "date": when})
-        r = requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved", "note": "ok"}, headers=SUB)
+        r = requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved", "note": "ok"}, headers=ADMIN)
         assert r.status_code == 200, r.text
         assert requests.post(f"{API}/admin/regularizations/{rid}/decide", json={"decision": "approved"}, headers=ADMIN).status_code == 400
         rec = DB.attendance.find_one({"user_id": tmp_user["uid"], "date": when})
@@ -212,7 +213,7 @@ class TestRegression:
         r = requests.get(f"{API}/admin/reports.csv", params={"from": "2026-11-01", "to": "2026-11-26"}, headers=RAVI)
         assert r.status_code == 403
         r = requests.get(f"{API}/admin/reports.csv", params={"from": "2026-11-01", "to": "2026-11-26", "auth": "test_session_emp_001"})
-        assert r.status_code == 403
+        assert r.status_code == 401
 
     def test_manager_reports(self):
         assert requests.get(f"{API}/admin/reports.csv", params={"from": "2026-11-01", "to": "2026-11-26"}, headers=SUB).status_code == 200

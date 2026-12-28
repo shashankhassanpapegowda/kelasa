@@ -206,9 +206,15 @@ class TestHistory:
 
     def test_history_csv_still_outside_and_auth_param(self):
         r = requests.get(f"{BASE_URL}/api/admin/geofence-alerts/history.csv", params={"from": TODAY, "to": TODAY, "auth": "test_session_admin_001"})
-        assert r.status_code == 200
+        assert r.status_code == 401
         assert requests.get(f"{BASE_URL}/api/admin/geofence-alerts/history.csv", params={"from": TODAY, "to": TODAY}).status_code == 401
-        assert requests.get(f"{BASE_URL}/api/admin/geofence-alerts/history.csv", params={"from": TODAY, "to": TODAY, "auth": "test_session_emp_001"}).status_code == 403
+        assert requests.get(f"{BASE_URL}/api/admin/geofence-alerts/history.csv", params={"from": TODAY, "to": TODAY, "auth": "test_session_emp_001"}).status_code == 401
+        cookie_ok = requests.get(
+            f"{BASE_URL}/api/admin/geofence-alerts/history.csv",
+            params={"from": TODAY, "to": TODAY},
+            headers=ADMIN,
+        )
+        assert cookie_ok.status_code == 200
 
     def test_history_csv_sub_admin_scoped(self):
         make_alert(user_id="user_testemp02", name="Anita Shetty", ago=60, resolved_ago=30, date="2026-09-13")

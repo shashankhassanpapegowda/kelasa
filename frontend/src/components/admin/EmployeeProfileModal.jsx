@@ -6,6 +6,7 @@ import AuthPhoto from "@/components/AuthPhoto";
 import { BankView } from "@/pages/ProfilePage";
 import { X } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { maskAccount } from "@/lib/format";
 
 export default function EmployeeProfileModal({ emp, onClose }) {
   const { t, locale } = useI18n();
@@ -47,7 +48,7 @@ export default function EmployeeProfileModal({ emp, onClose }) {
               {p.bank?.approved_by && <div className="text-[10px] text-muted-foreground mt-2">{t("empProfile.approvedBy", { name: p.bank.approved_by })}</div>}
               {p.pending_bank && (
                 <div className="mt-3 border border-yellow-500/50 bg-yellow-500/5 p-3 text-xs" data-testid="employee-profile-pending-bank">
-                  {t("empProfile.pending", { holder: p.pending_bank.account_holder, account: p.pending_bank.account_number, ifsc: p.pending_bank.ifsc })}
+                  {t("empProfile.pending", { holder: p.pending_bank.account_holder, account: maskAccount(p.pending_bank.account_number), ifsc: p.pending_bank.ifsc })}
                 </div>
               )}
             </div>

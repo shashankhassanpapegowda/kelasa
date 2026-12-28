@@ -294,13 +294,11 @@ class TestReports:
         assert rows[0][0] == "Employee"
         assert "Total Work (h:m)" in rows[0]
 
-    def test_reports_csv_with_auth_query_param(self, admin_token, base_url):
+    def test_reports_csv_rejects_auth_query_param(self, admin_token, base_url):
         today = datetime.now(timezone.utc).date().isoformat()
         frm = today
-        # no cookies, no Authorization header -> use ?auth=
         r = requests.get(f"{base_url}/api/admin/reports.csv?from={frm}&to={today}&auth={admin_token}")
-        assert r.status_code == 200, r.text
-        assert "text/csv" in r.headers.get("content-type", "")
+        assert r.status_code == 401
 
     def test_reports_csv_unauthorized(self, base_url):
         today = datetime.now(timezone.utc).date().isoformat()

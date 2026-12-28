@@ -190,8 +190,7 @@ class TestPayrollSummary:
 
     def test_auth_query_param(self):
         r = requests.get(f"{BASE_URL}/api/admin/reports/payroll-summary", params={"month": _month(), "format": "xlsx", "auth": ADMIN})
-        assert r.status_code == 200
-        load_workbook(io.BytesIO(r.content))
+        assert r.status_code == 401
 
     def test_december_month(self):
         r = requests.get(f"{BASE_URL}/api/admin/reports/payroll-summary", headers=H(ADMIN), params={"month": "2026-12", "format": "csv"})

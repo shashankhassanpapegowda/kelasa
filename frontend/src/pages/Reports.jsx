@@ -7,6 +7,7 @@ import AlertHistory from "@/components/AlertHistory";
 import ManagerFieldVisits from "@/components/employee/ManagerFieldVisits";
 import { Download, Calendar, ChartBar, WarningCircle, Clock as ClockIcon, Coffee } from "@phosphor-icons/react";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
 
 import { today as todayStr } from "@/lib/format";
 const monthAgoStr = () => {
@@ -17,6 +18,8 @@ const monthAgoStr = () => {
 
 export default function Reports() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [from, setFrom] = useState(monthAgoStr());
   const [to, setTo] = useState(todayStr());
   const [rows, setRows] = useState([]);
@@ -135,9 +138,11 @@ export default function Reports() {
                 <button onClick={() => downloadSummary("csv")} data-testid="download-summary-csv"
                   className="px-3 py-1.5 text-sm border-l border-border hover:bg-secondary transition-colors">{t("reports.csv")}</button>
               </span>
-              <button onClick={downloadPayroll} className="border border-border bg-card px-3 py-1.5 text-sm inline-flex items-center gap-2 hover:border-foreground" data-testid="download-payroll">
-                <Download size={14} weight="bold"/> {t("reports.payroll")}
-              </button>
+              {isAdmin && (
+                <button onClick={downloadPayroll} className="border border-border bg-card px-3 py-1.5 text-sm inline-flex items-center gap-2 hover:border-foreground" data-testid="download-payroll">
+                  <Download size={14} weight="bold"/> {t("reports.payroll")}
+                </button>
+              )}
               <button onClick={downloadCsv} className="bg-foreground text-background px-3 py-1.5 text-sm inline-flex items-center gap-2 hover:bg-primary" data-testid="download-csv">
                 <Download size={14} weight="bold"/> {csvLabel}
               </button>

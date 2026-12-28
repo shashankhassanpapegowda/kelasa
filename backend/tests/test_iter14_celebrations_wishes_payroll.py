@@ -151,9 +151,8 @@ class TestPayrollCsv:
         assert anita[12] == "Missing"
 
     def test_subadmin_scope(self, sub):
-        rows = self._rows(sub)
-        ids = {r[0] for r in rows[1:]}
-        assert "user_testemp01" in ids and "user_testemp02" not in ids
+        r = sub.get(f"{API}/admin/reports/payroll-details.csv")
+        assert r.status_code == 403
 
     def test_employee_403(self, ravi):
         r = ravi.get(f"{API}/admin/reports/payroll-details.csv")
@@ -161,7 +160,7 @@ class TestPayrollCsv:
 
     def test_query_auth(self):
         r = requests.get(f"{API}/admin/reports/payroll-details.csv", params={"auth": "test_session_admin_001"})
-        assert r.status_code == 200
+        assert r.status_code == 401
 
 
 # ---- Wishes ----

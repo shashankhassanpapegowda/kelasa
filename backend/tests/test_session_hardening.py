@@ -114,12 +114,17 @@ class TestExpiredSessions:
             r = requests.get(f"{API}{path}", cookies=cookies)
             assert r.status_code == 401, (path, r.status_code, r.text)
 
-    def test_expired_query_auth_is_401(self, expired_admin):
+    def test_query_auth_is_rejected(self, expired_admin):
         r = requests.get(
             f"{API}/admin/reports.csv",
             params={"from": TODAY, "to": TODAY, "auth": expired_admin},
         )
         assert r.status_code == 401
+        live = requests.get(
+            f"{API}/admin/reports.csv",
+            params={"from": TODAY, "to": TODAY, "auth": "test_session_admin_001"},
+        )
+        assert live.status_code == 401
 
 
 class TestMustChangePassword:
@@ -153,7 +158,9 @@ class TestSessionCookie:
     def test_cookie_alone_authenticates(self):
         r = requests.post(f"{API}/auth/login", json={"email": "emp1.test@gtgroups.local", "password": "RaviReset@26"})
         assert r.status_code == 200, r.text
-        token = r.cookies.get("session_token") or r.json()["session_token"]
+        token = r.cookies.get("session_token")
+        assert token
+        assert "session_token" not in r.json()
         cookies = {"session_token": token}
         me = requests.get(f"{API}/auth/me", cookies=cookies)
         assert me.status_code == 200

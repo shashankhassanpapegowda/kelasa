@@ -458,7 +458,7 @@ def _seed_people():
 
 
 async def _fetch(path, token):
-    return await server.download_file(path, _request(token), None)
+    return await server.download_file(path, _request(token))
 
 
 class TestPhotoAccess:
