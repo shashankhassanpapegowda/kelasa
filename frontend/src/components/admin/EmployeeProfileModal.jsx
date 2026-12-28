@@ -22,7 +22,7 @@ export default function EmployeeProfileModal({ emp, onClose }) {
       <div className="bg-card border border-border max-w-lg w-full my-8" onClick={e => e.stopPropagation()}>
         <div className="p-4 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <AuthPhoto path={p?.avatar_path} className="w-10 h-10 rounded-full object-cover border border-border"
+            <AuthPhoto path={p?.avatar_path} title={p?.name} className="w-10 h-10 rounded-full object-cover border border-border"
               fallback={<div className="w-10 h-10 rounded-full bg-secondary grid place-items-center text-sm font-medium">{emp.name?.[0]}</div>}/>
             <div>
               <div className="font-semibold">{emp.name}</div>

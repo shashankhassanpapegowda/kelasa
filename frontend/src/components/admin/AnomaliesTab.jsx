@@ -7,12 +7,18 @@ import {
   clearAnomalyDates, defaultAnomalyFilters, hasAnomalyDateFilter,
 } from "@/lib/anomalies.mjs";
 import { ShieldWarning } from "@phosphor-icons/react";
+import { useAuth } from "@/lib/auth";
+import AuthPhoto from "@/components/AuthPhoto";
+import OooAckDialog from "@/components/OooAckDialog";
+import { alertPhotoSource, photoPanel } from "@/lib/oooAck.mjs";
 
 const inputCls = "bg-background border border-border px-3 py-2 text-sm min-h-11 w-full";
 
 export default function AnomaliesTab({ onAcked }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const [items, setItems] = useState([]);
+  const [pendingAck, setPendingAck] = useState(null);
   const [rules, setRules] = useState(null);
   const [branches, setBranches] = useState([]);
   const [busy, setBusy] = useState("");
@@ -36,6 +42,7 @@ export default function AnomaliesTab({ onAcked }) {
     try {
       await api.post(`/admin/anomalies/${item.alert_id}/ack`);
       toast.success(t("anomaly.acked"));
+      setPendingAck(null);
       load();
       onAcked?.();
     } catch (err) {
@@ -43,6 +50,11 @@ export default function AnomaliesTab({ onAcked }) {
     } finally {
       setBusy("");
     }
+  };
+
+  const askAck = (item) => {
+    if (item.type === "out_of_branch") setPendingAck(item);
+    else ack(item);
   };
 
   const openCount = useMemo(() => items.filter((item) => item.status === "open").length, [items]);
@@ -115,12 +127,15 @@ export default function AnomaliesTab({ onAcked }) {
                 </td>
                 <td className="p-3" data-label={t("anomaly.col.type")}>{t(anomalyTypeKey(item.type))}</td>
                 <td className="p-3" data-label={t("anomaly.col.branch")}>{item.site || item.details?.branch_name || "—"}</td>
-                <td className="p-3 break-words" data-label={t("anomaly.col.detail")}>{anomalyDetailLine(item, t)}</td>
+                <td className="p-3 break-words" data-label={t("anomaly.col.detail")}>
+                  <div>{anomalyDetailLine(item, t)}</div>
+                  <FlaggedPhoto item={item} role={user?.role} t={t}/>
+                </td>
                 <td className="p-3" data-label={t("anomaly.col.status")}>{t(anomalyStatusKey(item.status))}</td>
                 <td className="p-3 font-mono text-xs" data-label={t("anomaly.col.date")}>{item.date}</td>
                 <td className="p-3" data-label={t("anomaly.col.action")}>
                   {item.status === "open" ? (
-                    <button type="button" onClick={() => ack(item)} disabled={busy === item.alert_id}
+                    <button type="button" onClick={() => askAck(item)} disabled={busy === item.alert_id}
                       className="min-h-11 px-3 border border-border text-sm hover:bg-secondary"
                       data-testid={`anomaly-ack-${item.alert_id}`}>
                       {t("anomaly.ack")}
@@ -135,6 +150,29 @@ export default function AnomaliesTab({ onAcked }) {
         </table>
         {items.length === 0 && <div className="p-8 text-sm text-muted-foreground text-center">{t("anomaly.empty")}</div>}
       </div>
+      <OooAckDialog
+        alert={pendingAck}
+        role={user?.role}
+        busy={busy === pendingAck?.alert_id}
+        onClose={() => { if (busy !== pendingAck?.alert_id) setPendingAck(null); }}
+        onConfirm={() => pendingAck && ack(pendingAck)}
+      />
+    </div>
+  );
+}
+
+function FlaggedPhoto({ item, role, t }) {
+  if (item?.type !== "face_mismatch" && item?.type !== "out_of_branch") return null;
+  const photo = photoPanel(alertPhotoSource(item), role);
+  if (photo.mode === "hidden" || photo.mode === "missing") return null;
+  if (photo.mode === "expired") {
+    return <p className="text-xs text-muted-foreground mt-1" data-testid={`anomaly-photo-expired-${item.alert_id}`}>{t("geo.photoExpired")}</p>;
+  }
+  return (
+    <div className="mt-2" data-testid={`anomaly-photo-${item.alert_id}`}>
+      <div className="text-[10px] label-overline mb-1">{t("geo.photo")}</div>
+      <AuthPhoto path={photo.path} title={item.user_name} caption={t("geo.photo")} className="w-16 h-16 object-cover border border-border" alt=""
+        fallback={<div className="w-16 h-16 bg-secondary"/>}/>
     </div>
   );
 }

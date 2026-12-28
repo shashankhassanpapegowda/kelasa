@@ -103,7 +103,7 @@ export default function TeamTab({ isAdmin, currentUserId, focusEmployeeId, onFoc
           {filtered.map(emp => (
             <div key={emp.user_id} className="p-4 flex flex-col xl:flex-row xl:items-start gap-3 hover:bg-secondary/40" data-testid={`emp-row-${emp.user_id}`}>
               <div className="flex items-start gap-3 flex-1 min-w-0">
-                <AuthPhoto path={emp.avatar_path || emp.face_photo_path} className="w-10 h-10 rounded-full object-cover border border-border"
+                <AuthPhoto path={emp.avatar_path || emp.face_photo_path} title={emp.name} className="w-10 h-10 rounded-full object-cover border border-border"
                   fallback={emp.picture
                     ? <img src={emp.picture} className="w-10 h-10 rounded-full border border-border" alt=""/>
                     : <div className="w-10 h-10 rounded-full bg-secondary grid place-items-center text-sm font-medium">{emp.name?.[0]}</div>}/>

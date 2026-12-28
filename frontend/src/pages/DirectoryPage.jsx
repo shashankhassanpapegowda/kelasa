@@ -169,7 +169,7 @@ function PersonCard({ person, onOpen }) {
     <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === "Enter" && onOpen()} data-testid={`directory-card-${person.user_id}`}
       className="text-left border border-border bg-card p-3 flex flex-col gap-2 hover:border-foreground transition-colors min-w-0 cursor-pointer">
       <span className="flex items-center gap-3 min-w-0">
-        <AuthPhoto path={person.avatar_path} className="w-12 h-12 rounded-full object-cover border border-border shrink-0"
+        <AuthPhoto path={person.avatar_path} title={person.name} className="w-12 h-12 rounded-full object-cover border border-border shrink-0"
           fallback={<div className="w-12 h-12 rounded-full bg-secondary grid place-items-center text-sm font-medium">{person.name?.[0] || "?"}</div>}/>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
@@ -210,7 +210,7 @@ function PersonSheet({ profile, me, celebrations, onWish }) {
     <>
       <SheetHeader className="pr-8">
         <div className="flex items-center gap-3">
-          <AuthPhoto path={profile.avatar_path} className="w-16 h-16 rounded-full object-cover border border-border"
+          <AuthPhoto path={profile.avatar_path} title={profile.name} className="w-16 h-16 rounded-full object-cover border border-border"
             fallback={<div className="w-16 h-16 rounded-full bg-secondary grid place-items-center text-xl font-semibold">{profile.name?.[0] || "?"}</div>}/>
           <div className="min-w-0 text-left">
             <SheetTitle className="truncate" data-testid="directory-sheet-name">{profile.name || t("dir.unnamed")}</SheetTitle>

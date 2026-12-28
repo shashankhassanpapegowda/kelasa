@@ -112,7 +112,7 @@ export default function MapView({ pings = [], visits = [], onOpenVisit, height =
                 {v.note && <div className="mt-1">{v.note}</div>}
                 {v.photo_path && (
                   <button type="button" onClick={() => onOpenVisit?.(v)} className="mt-1 block w-full" data-testid={`visit-popup-photo-${v.visit_id}`}>
-                    <AuthPhoto path={v.photo_path} alt={v.place_name} className="w-full h-20 object-cover" fallback={<div className="w-full h-16 bg-secondary"/>}/>
+                    <AuthPhoto path={v.photo_path} alt={v.place_name} title={v.place_name} expandable={!onOpenVisit} className="w-full h-20 object-cover" fallback={<div className="w-full h-16 bg-secondary"/>}/>
                   </button>
                 )}
               </div>

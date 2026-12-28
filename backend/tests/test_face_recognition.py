@@ -91,11 +91,29 @@ class TestDecision:
 
         mismatch = punch_photos.decide_observation(view(blend(0.20)), enrolled)
         assert "face mismatch" in mismatch["reason"]
-        assert punch_photos.decide_observation(view(enrolled, low_light=True), enrolled)["reason"] == "low light"
+        # A strong match of the stored template is accepted in dim light.
+        # A weak one is still kept for review.
+        dim_match = punch_photos.decide_observation(view(enrolled, low_light=True), enrolled)
+        assert dim_match["verified"] is True and dim_match["store_photo"] is False
+        dim_weak = punch_photos.decide_observation(view(blend(0.40), low_light=True), enrolled)
+        assert "low light" in dim_weak["reason"] and dim_weak["store_photo"] is True
         assert punch_photos.decide_observation(view(faces=0, embedding=None), enrolled)["reason"] == "no face"
         assert "multiple faces" in punch_photos.decide_observation(view(faces=2, embedding=None), enrolled)["reason"]
         unclear = punch_photos.decide_observation(view(enrolled, det_score=0.2), enrolled)
         assert "unclear face" in unclear["reason"] and unclear["store_photo"] is True
+
+    def test_stored_template_stays_compatible_and_a_second_look_cannot_accept_a_mismatch(self):
+        enrolled = axis(0)
+        # The same 512-d vector already in Mongo still scores a perfect match.
+        assert punch_photos.cosine_similarity(enrolled, list(enrolled)) == pytest.approx(1.0)
+        assert punch_photos.insightface_embedding([0.1] * 128) is None
+        lifted = punch_photos.decide_observation(view(blend(0.40), alternates=[axis(0)]), enrolled)
+        assert lifted["verified"] is True and lifted["store_photo"] is False
+        blocked = punch_photos.decide_observation(view(blend(0.20), alternates=[axis(0)]), enrolled)
+        assert blocked["verified"] is False and "face mismatch" in blocked["reason"]
+        angled = punch_photos.decide_observation(view(blend(0.40), yaw=55), enrolled)
+        assert "angled face" in angled["reason"] and angled["store_photo"] is True
+        assert punch_photos.decide_observation(view(axis(0), yaw=12), enrolled)["verified"] is True
 
 
 class TestEnrolment:
@@ -159,7 +177,7 @@ class TestPunches:
         cases = [
             ("checkin", view(blend(0.40)), "borderline match"),
             ("checkout", view(blend(0.10)), "face mismatch"),
-            ("break_start", view(axis(0), low_light=True), "low light"),
+            ("break_start", view(blend(0.40), low_light=True), "low light"),
             ("break_end", view(faces=0, embedding=None), "no face"),
         ]
         for kind, seen, reason in cases:

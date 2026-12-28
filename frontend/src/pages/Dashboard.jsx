@@ -462,7 +462,7 @@ export default function Dashboard() {
                     {proof.verified ? (
                       <FaceVerifiedBadge matchPercent={proof.matchPercent} liveness={proof.liveness}/>
                     ) : (
-                      <AuthPhoto path={proof.path} className="w-12 h-12 object-cover border border-border"
+                      <AuthPhoto path={proof.path} title={user?.name} caption={t("overview.checkIn")} className="w-12 h-12 object-cover border border-border"
                         fallback={<div className="w-12 h-12 bg-secondary border border-border"/>}/>
                     )}
                     <div className="flex-1 min-w-0">

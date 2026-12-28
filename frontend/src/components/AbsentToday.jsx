@@ -35,7 +35,7 @@ export default function AbsentToday({ heading }) {
                 <ul className="space-y-2">
                   {(group.people || []).map(person => (
                     <li key={`${group.branch}-${person.name}`} className="flex items-center gap-2 text-sm" data-testid="absent-person">
-                      <AuthPhoto path={person.photo_path} alt="" className="w-7 h-7 object-cover bg-secondary"
+                      <AuthPhoto path={person.photo_path} title={person.name} alt="" className="w-7 h-7 object-cover bg-secondary"
                         fallback={<span className="w-7 h-7 bg-secondary inline-block"/>}/>
                       <span className="font-medium">{person.name}</span>
                       {person.designation && <span className="text-xs text-muted-foreground">{person.designation}</span>}

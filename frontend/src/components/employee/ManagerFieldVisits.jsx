@@ -45,7 +45,7 @@ export default function ManagerFieldVisits() {
         {visits.map((v) => (
           <div key={v.visit_id} className="p-3 flex gap-3" data-testid={`manager-visit-${v.visit_id}`}>
             {v.photo_path ? (
-              <AuthPhoto path={v.photo_path} alt={v.note || v.place_name} className="w-12 h-12 object-cover border border-border"/>
+              <AuthPhoto path={v.photo_path} title={v.name} caption={v.note || v.place_name} alt={v.note || v.place_name} className="w-12 h-12 object-cover border border-border"/>
             ) : (
               <div className="w-12 h-12 border border-dashed border-border"/>
             )}

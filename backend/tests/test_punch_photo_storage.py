@@ -276,16 +276,15 @@ class TestPurgeAndCalendar:
 
         cleared = asyncio.run(server.run_selfie_purge())
         by_id = {d["record_id"]: d for d in db.attendance.docs}
-        assert cleared == 2
-        assert set(scrubbed) == {
-            "gtg-attendance/checkin/emp/flag.jpg",
-            "gtg-attendance/break_end/emp/old.jpg",
-        }
+        # Face-flagged punch photos wait for the 45-day job. The calendar
+        # purge still removes the other stored selfie and never the enrolment.
+        assert cleared == 1
+        assert set(scrubbed) == {"gtg-attendance/break_end/emp/old.jpg"}
         assert enrolment not in scrubbed
         flagged = by_id["flagged-old"]
-        assert flagged["check_in_photo_path"] is None
+        assert flagged["check_in_photo_path"] == "gtg-attendance/checkin/emp/flag.jpg"
         assert flagged["check_in_face_review_reason"] == "borderline match"
-        assert flagged["photos_purged_at"]
+        assert "photos_purged_at" not in flagged
         clean = by_id["clean"]
         assert clean["check_in_photo_path"] is None
         assert clean["check_in_face_verified"] is True

@@ -75,7 +75,7 @@ export default function AppHeader() {
 
         <div className="kelasa-actions flex items-center gap-1">
           <Link to="/profile" className="hidden lg:flex items-center gap-2 min-h-11 px-1" data-testid="header-profile-link">
-            <AuthPhoto key={user?.avatar_path || "none"} path={user?.avatar_path} className="w-8 h-8 rounded-full object-cover border border-border"
+            <AuthPhoto key={user?.avatar_path || "none"} path={user?.avatar_path} title={user?.name} className="w-8 h-8 rounded-full object-cover border border-border"
               fallback={<div className="w-8 h-8 rounded-full bg-secondary grid place-items-center text-xs font-medium">{user?.name?.[0]}</div>}/>
             <div className="leading-tight max-w-[10rem]">
               <div className="text-sm font-medium truncate" data-testid="user-name">{user?.name}</div>

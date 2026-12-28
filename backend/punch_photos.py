@@ -180,8 +180,16 @@ def assess_face(face) -> dict:
 
 EMBEDDING_DIM = 512
 # Cosine similarity of normalised ArcFace embeddings. Higher is closer.
+# These cutoffs stay on the stored buffalo_sc template. A probe is compared
+# with the enrolment vector already in MongoDB; nothing here rewrites it.
 CLEAN_SIMILARITY = 0.45
 BORDERLINE_SIMILARITY = 0.30
+# A clear face in poor mobile light can still be the enrolled person.
+STRONG_SIMILARITY = 0.55
+STRONG_DET_SCORE = 0.75
+# Past this yaw, a weak score is an angle problem rather than a match.
+ANGLED_YAW = 40.0
+ANGLED_SIMILARITY = 0.62
 
 
 def _as_embedding(value):
@@ -217,17 +225,58 @@ def cosine_similarity(left, right) -> Optional[float]:
     return sum(x * y for x, y in zip(a, b))
 
 
+def match_similarity(observation: Optional[dict], descriptor) -> Optional[float]:
+    """Best cosine against the stored template.
+
+    One probe keeps today's score, so an existing 512-d enrolment matches
+    exactly as it did before. A second probe (a lighting-corrected look at the
+    same face) may lift a borderline score to a clean one. It cannot turn a
+    mismatch into a match: that is how a flattering crop is stopped from
+    accepting someone else.
+    """
+    obs = observation or {}
+    if int(obs.get("face_count") or 0) != 1:
+        return None
+    primary = cosine_similarity(obs.get("embedding"), descriptor)
+    scores = []
+    if primary is not None:
+        scores.append(primary)
+    for extra in obs.get("alternates") or []:
+        score = cosine_similarity(extra, descriptor)
+        if score is not None:
+            scores.append(score)
+    if not scores:
+        return None
+    if len(scores) == 1:
+        return scores[0]
+    best = max(scores)
+    if primary is None:
+        return best
+    if primary < BORDERLINE_SIMILARITY:
+        return primary
+    if best >= CLEAN_SIMILARITY and primary >= BORDERLINE_SIMILARITY:
+        return best
+    return primary
+
+
+def _as_float(value) -> Optional[float]:
+    number = _num(value)
+    return number
+
+
 def decide_observation(observation: Optional[dict], descriptor) -> dict:
     """Turn one InsightFace look at a punch into a store-or-discard decision.
 
-    A clean result is a single face, bright enough, and a cosine similarity at
-    or above CLEAN_SIMILARITY. Everything else is kept for a person to review.
-    ``match_score`` is a 0–100 percent. ``similarity`` is the raw cosine.
+    A clean result is a single clear face and a cosine similarity at or above
+    CLEAN_SIMILARITY against the stored enrolment. A strong match in dim light
+    is accepted. A weak match in dim light, a steep angle, or a poor detection
+    is kept for a person to review. ``match_score`` is a 0–100 percent.
+    ``similarity`` is the raw cosine.
     """
     obs = observation or {}
     low_light = bool(obs.get("low_light"))
     count = int(obs.get("face_count") or 0)
-    similarity = cosine_similarity(obs.get("embedding"), descriptor) if count == 1 else None
+    similarity = match_similarity(obs, descriptor)
     percent = None if similarity is None else round(max(0.0, min(1.0, similarity)) * 100, 1)
     reasons = []
     if obs.get("unreadable"):
@@ -236,15 +285,20 @@ def decide_observation(observation: Optional[dict], descriptor) -> dict:
         reasons.append("no face")
     elif count > 1:
         reasons.append("multiple faces")
-    if low_light:
+    det = _as_float(obs.get("det_score")) if count == 1 else None
+    strong_light = (
+        similarity is not None
+        and similarity >= STRONG_SIMILARITY
+        and det is not None
+        and det >= STRONG_DET_SCORE
+    )
+    if low_light and not strong_light:
         reasons.append("low light")
-    det = obs.get("det_score")
-    if count == 1 and det is not None:
-        try:
-            if float(det) < 0.5:
-                reasons.append("unclear face")
-        except (TypeError, ValueError):
-            reasons.append("unclear face")
+    if count == 1 and det is not None and det < 0.5:
+        reasons.append("unclear face")
+    yaw = _as_float(obs.get("yaw")) if count == 1 else None
+    if yaw is not None and abs(yaw) > ANGLED_YAW and (similarity is None or similarity < ANGLED_SIMILARITY):
+        reasons.append("angled face")
     if count == 1 and similarity is None:
         reasons.append("no match score")
     elif similarity is not None and similarity < CLEAN_SIMILARITY:

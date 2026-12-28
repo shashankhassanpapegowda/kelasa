@@ -70,7 +70,7 @@ function MyBanner({ list }) {
       <div className="absolute inset-0 opacity-25 pointer-events-none celebrate-dots"/>
       <div className="relative flex flex-col sm:flex-row sm:items-center gap-5">
         <div className="relative w-20 h-20 shrink-0">
-          <AuthPhoto path={c.avatar_path} className="w-20 h-20 rounded-full object-cover border-4 border-[#FFD600]"
+          <AuthPhoto path={c.avatar_path} title={first} className="w-20 h-20 rounded-full object-cover border-4 border-[#FFD600]"
             fallback={<div className="w-20 h-20 rounded-full bg-[#FFD600] text-black grid place-items-center text-3xl font-semibold">{first?.[0]}</div>}/>
           <span className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[#FF3B30] grid place-items-center text-white celebrate-pop"><Icon size={16} weight="fill"/></span>
         </div>
@@ -98,7 +98,7 @@ function TeamBanner({ list, onWish }) {
           return (
             <div key={`${c.user_id}-${c.kind}`} className="flex items-center gap-3 bg-card border border-border p-3 min-w-0" data-testid={`celebration-banner-${c.user_id}-${c.kind}`}>
               <div className="relative shrink-0">
-                <AuthPhoto path={c.avatar_path} className="w-11 h-11 rounded-full object-cover border-2 border-[#FFD600]"
+                <AuthPhoto path={c.avatar_path} title={c.name} className="w-11 h-11 rounded-full object-cover border-2 border-[#FFD600]"
                   fallback={<div className="w-11 h-11 rounded-full bg-[#FFD600] text-black grid place-items-center font-semibold">{c.name?.[0]}</div>}/>
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#FF3B30] grid place-items-center text-white"><Icon size={11} weight="fill"/></span>
               </div>
